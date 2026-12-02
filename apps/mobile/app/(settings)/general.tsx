@@ -27,6 +27,11 @@ import {
   setAppearancePreference,
 } from "../../lib/appearance/appearance";
 import {
+  disableBiometricLock,
+  enableBiometricLock,
+  useBiometricLock,
+} from "../../lib/auth/biometric-lock";
+import {
   setComposerEnterToSendPreference,
   useComposerHardwareEnterPreference,
 } from "../../lib/composer/composer-enter-to-send-preference";
@@ -128,6 +133,28 @@ export default function General() {
     getHapticsEnabled,
     getHapticsEnabled,
   );
+  const biometric = useBiometricLock();
+  const [updatingBiometric, setUpdatingBiometric] = useState(false);
+
+  async function updateBiometric(next: boolean) {
+    if (updatingBiometric) return;
+    setUpdatingBiometric(true);
+    try {
+      if (next) {
+        const enabled = await enableBiometricLock(t`Enable biometric unlock for SEDA AI`);
+        if (!enabled) {
+          Alert.alert(
+            Platform.OS === "ios" ? t`Face ID unavailable` : t`Biometrics unavailable`,
+            t`Could not verify biometrics on this device.`,
+          );
+        }
+      } else {
+        await disableBiometricLock();
+      }
+    } finally {
+      setUpdatingBiometric(false);
+    }
+  }
   const [notifications, setNotifications] = useState<LiveNotificationSettings>(
     DEFAULT_LIVE_NOTIFICATION_SETTINGS,
   );
@@ -266,7 +293,7 @@ export default function General() {
               onChange={updateBotStyle}
               options={[
                 { value: "organic", label: t`Original` },
-                { value: "rakazo", label: t`Rakazo` },
+                { value: "rakazo", label: t`Geometric` },
               ]}
               value={(botStyle.pending ? botStyle.input : me.botAvatarSet) ?? ""}
             />
@@ -292,6 +319,14 @@ export default function General() {
               onPress={() => router.push("/app-icon")}
               title={t`App icon`}
               value={appIconLabel(appIcon.icon)}
+            />
+          ) : null}
+          {biometric.available ? (
+            <SettingsSwitch
+              label={Platform.OS === "ios" ? t`Face ID unlock` : t`Biometric unlock`}
+              value={biometric.enabled}
+              disabled={updatingBiometric}
+              onChange={(next) => void updateBiometric(next)}
             />
           ) : null}
           <SettingsSwitch label={t`Haptics`} value={hapticsEnabled} onChange={updateHaptics} />

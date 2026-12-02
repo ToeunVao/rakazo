@@ -390,7 +390,7 @@ describe("mobile API requests", () => {
     });
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      "http://127.0.0.1:3100/rpc/bots/get",
+      "https://ai.sedabuy.com/rpc/bots/get",
       expect.objectContaining({
         headers: expect.objectContaining({ authorization: "Bearer session-token" }),
         body: JSON.stringify({ json: { botId: "bot-1" } }),

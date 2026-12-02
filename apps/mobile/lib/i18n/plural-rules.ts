@@ -6,6 +6,7 @@ export function pluralCategory(locale: string, count: number): Intl.LDMLPluralRu
   if (
     language === "zh" ||
     language === "ja" ||
+    language === "km" ||
     language === "ko" ||
     language === "th" ||
     language === "vi"

@@ -1,0 +1,800 @@
+msgid ""
+msgstr ""
+"POT-Creation-Date: 2026-12-01 00:00+0000\n"
+"MIME-Version: 1.0\n"
+"Content-Type: text/plain; charset=utf-8\n"
+"Content-Transfer-Encoding: 8bit\n"
+"X-Generator: @lingui/cli\n"
+"Language: km\n"
+"Project-Id-Version: seda-ai\n"
+"Report-Msgid-Bugs-To: \n"
+"PO-Revision-Date: 2026-12-01 00:00+0000\n"
+"Last-Translator: SEDA AI\n"
+"Language-Team: Khmer\n"
+"Plural-Forms: nplurals=1; plural=0;\n"
+
+msgid "AI data sharing"
+msgstr "ការចែករំលែកទិន្នន័យ AI"
+
+msgid "AI team overview"
+msgstr "ទិដ្ឋភាពទូទៅនៃក្រុម AI"
+
+msgid "Account"
+msgstr "គណនី"
+
+msgid "Active bots"
+msgstr "Bots សកម្ម"
+
+msgid "Activity"
+msgstr "សកម្មភាព"
+
+msgid "Add rule"
+msgstr "បន្ថែមច្បាប់"
+
+msgid "Agent messages"
+msgstr "សារពី AI Agent"
+
+msgid "All"
+msgstr "ទាំងអស់"
+
+msgid "Always open {0}"
+msgstr "បើក {0} ជានិច្ច"
+
+msgid "Android blocked notifications."
+msgstr "Android បានទប់ស្កាត់ការជូនដំណឹង។"
+
+msgid "Another agent"
+msgstr "AI Agent ផ្សេងទៀត"
+
+msgid "App icon"
+msgstr "រូបតំណាងកម្មវិធី"
+
+msgid "Appearance"
+msgstr "រូបរាង"
+
+msgid "Archived"
+msgstr "បានទុកក្នុងបណ្ណសារ"
+
+msgid "Archived bots ({count})"
+msgstr "Bots ដែលបានទុក ({count})"
+
+msgid "Artifact"
+msgstr "ឯកសារលទ្ធផល"
+
+msgid "Artifacts"
+msgstr "ឯកសារលទ្ធផល"
+
+msgid "Asleep"
+msgstr "កំពុងសម្រាក"
+
+msgid "Auto-join"
+msgstr "ចូលរួមស្វ័យប្រវត្តិ"
+
+msgid "Back"
+msgstr "ត្រឡប់ក្រោយ"
+
+msgid "Back to sign in"
+msgstr "ត្រឡប់ទៅការចូលគណនី"
+
+msgid "Billing"
+msgstr "ការគិតប្រាក់"
+
+msgid "Biometric unlock"
+msgstr "ដោះសោដោយជីវមាត្រ"
+
+msgid "Biometrics changed on this device. Sign in with your password."
+msgstr "ជីវមាត្រត្រូវបានផ្លាស់ប្ដូរនៅលើឧបករណ៍នេះ។ សូមចូលដោយប្រើពាក្យសម្ងាត់របស់អ្នក។"
+
+msgid "Biometrics unavailable"
+msgstr "ជីវមាត្រមិនអាចប្រើបានទេ"
+
+msgid "Board"
+msgstr "ក្ដារការងារ"
+
+msgid "Bot"
+msgstr "Bot"
+
+msgid "Bot style"
+msgstr "រចនាប័ទ្ម Bot"
+
+msgid "Bot templates"
+msgstr "គំរូ Bot"
+
+msgid "Bots"
+msgstr "AI Bots"
+
+msgid "Bots Team"
+msgstr "ក្រុម AI Bots"
+
+msgid "Bots Team by Sedabuy"
+msgstr "ក្រុម AI Bots ដោយ Sedabuy"
+
+msgid "Cancel"
+msgstr "បោះបង់"
+
+msgid "Cancelled"
+msgstr "បានបោះបង់"
+
+msgid "Change password"
+msgstr "ប្ដូរពាក្យសម្ងាត់"
+
+msgid "Chat settings"
+msgstr "ការកំណត់ការជជែក"
+
+msgid "Chats"
+msgstr "ការជជែក"
+
+msgid "Check your email"
+msgstr "សូមពិនិត្យអ៊ីមែលរបស់អ្នក"
+
+msgid "Clean up"
+msgstr "សម្អាត"
+
+msgid "Close computer"
+msgstr "បិទកុំព្យូទ័រ"
+
+msgid "Code"
+msgstr "លេខកូដ"
+
+msgid "Computer"
+msgstr "កុំព្យូទ័រ"
+
+msgid "Computer is {percent}% full"
+msgstr "កុំព្យូទ័រពេញ {percent}% ហើយ"
+
+msgid "Computers"
+msgstr "កុំព្យូទ័រ"
+
+msgid "Continue"
+msgstr "បន្ត"
+
+msgid "Could not connect to SEDA AI. Check your connection and try again."
+msgstr "មិនអាចភ្ជាប់ទៅ SEDA AI បានទេ។ សូមពិនិត្យការតភ្ជាប់អ៊ីនធឺណិតរបស់អ្នក ហើយព្យាយាមម្ដងទៀត។"
+
+msgid "Could not connect to the computer screen"
+msgstr "មិនអាចភ្ជាប់ទៅអេក្រង់កុំព្យូទ័របានទេ"
+
+msgid "Could not continue"
+msgstr "មិនអាចបន្តបានទេ"
+
+msgid "Could not delete space"
+msgstr "មិនអាចលុបលំហការងារបានទេ"
+
+msgid "Could not load bots"
+msgstr "មិនអាចផ្ទុក AI Bots បានទេ"
+
+msgid "Could not load the desktop. This device cannot reach the screen URL."
+msgstr "មិនអាចផ្ទុកផ្ទៃតុកុំព្យូទ័របានទេ។ ឧបករណ៍នេះមិនអាចភ្ជាប់ទៅអេក្រង់បានឡើយ។"
+
+msgid "Could not reach SEDA AI"
+msgstr "មិនអាចភ្ជាប់ទៅ SEDA AI បានទេ"
+
+msgid "Could not reach the server"
+msgstr "មិនអាចភ្ជាប់ទៅសេវាកម្មបានទេ"
+
+msgid "Could not save"
+msgstr "មិនអាចរក្សាទុកបានទេ"
+
+msgid "Could not sign out"
+msgstr "មិនអាចចាកចេញបានទេ"
+
+msgid "Could not switch computer"
+msgstr "មិនអាចប្ដូរកុំព្យូទ័របានទេ"
+
+msgid "Could not switch spaces"
+msgstr "មិនអាចប្ដូរលំហការងារបានទេ"
+
+msgid "Could not update notifications"
+msgstr "មិនអាចធ្វើបច្ចុប្បន្នភាពការជូនដំណឹងបានទេ"
+
+msgid "Could not verify biometrics on this device."
+msgstr "មិនអាចផ្ទៀងផ្ទាត់ជីវមាត្រនៅលើឧបករណ៍នេះបានទេ។"
+
+msgid "Could not verify the SEDA AI service"
+msgstr "មិនអាចផ្ទៀងផ្ទាត់សេវាកម្ម SEDA AI បានទេ"
+
+msgid "Could not verify your identity. Try again."
+msgstr "មិនអាចផ្ទៀងផ្ទាត់អត្តសញ្ញាណរបស់អ្នកបានទេ។ សូមព្យាយាមម្ដងទៀត។"
+
+msgid "Couldn't start the computer"
+msgstr "មិនអាចចាប់ផ្ដើមកុំព្យូទ័របានទេ"
+
+msgid "Couldn't update bot style"
+msgstr "មិនអាចផ្លាស់ប្ដូររចនាប័ទ្ម Bot បានទេ"
+
+msgid "Create"
+msgstr "បង្កើត"
+
+msgid "Create account"
+msgstr "បង្កើតគណនី"
+
+msgid "Create your account"
+msgstr "បង្កើតគណនីរបស់អ្នក"
+
+msgid "Create your first AI bot"
+msgstr "បង្កើត AI Bot ដំបូងរបស់អ្នក"
+
+msgid "Credits"
+msgstr "ឥណទាន"
+
+msgid "Dark"
+msgstr "ងងឹត"
+
+msgid "Delete"
+msgstr "លុប"
+
+msgid "Delete this transcript?"
+msgstr "លុបអត្ថបទសន្ទនានេះមែនទេ?"
+
+msgid "Delete transcript"
+msgstr "លុបអត្ថបទសន្ទនា"
+
+msgid "Did you mean {email}?"
+msgstr "តើអ្នកចង់មានន័យថា {email} មែនទេ?"
+
+msgid "Dismiss"
+msgstr "បិទ"
+
+msgid "Done"
+msgstr "រួចរាល់"
+
+msgid "Email address"
+msgstr "អាសយដ្ឋានអ៊ីមែល"
+
+msgid "Email is not allowed to register"
+msgstr "អ៊ីមែលនេះមិនត្រូវបានអនុញ្ញាតឱ្យចុះឈ្មោះទេ"
+
+msgid "Email verification required"
+msgstr "ត្រូវការការផ្ទៀងផ្ទាត់អ៊ីមែល"
+
+msgid "Enable"
+msgstr "បើកប្រើ"
+
+msgid "Enable Face ID?"
+msgstr "បើកដំណើរការ Face ID មែនទេ?"
+
+msgid "Enable biometric unlock for SEDA AI"
+msgstr "បើកការដោះសោដោយជីវមាត្រសម្រាប់ SEDA AI"
+
+msgid "Enable biometric unlock?"
+msgstr "បើកដំណើរការដោះសោដោយជីវមាត្រមែនទេ?"
+
+msgid "Enter a password"
+msgstr "សូមបញ្ចូលពាក្យសម្ងាត់"
+
+msgid "Enter a valid email"
+msgstr "សូមបញ្ចូលអាសយដ្ឋានអ៊ីមែលត្រឹមត្រូវ"
+
+msgid "Face ID unavailable"
+msgstr "Face ID មិនអាចប្រើបានទេ"
+
+msgid "Face ID unlock"
+msgstr "ដោះសោដោយ Face ID"
+
+msgid "Failed"
+msgstr "បរាជ័យ"
+
+msgid "Forgot password?"
+msgstr "ភ្លេចពាក្យសម្ងាត់មែនទេ?"
+
+msgid "Full name"
+msgstr "ឈ្មោះពេញ"
+
+msgid "General"
+msgstr "ទូទៅ"
+
+msgid "Geometric"
+msgstr "ធរណីមាត្រ"
+
+msgid "Group"
+msgstr "ក្រុម"
+
+msgid "Group settings"
+msgstr "ការកំណត់ក្រុម"
+
+msgid "Hand back control"
+msgstr "ប្រគល់ការគ្រប់គ្រងវិញ"
+
+msgid "Haptics"
+msgstr "រំញ័រ"
+
+msgid "Hardware keyboard"
+msgstr "ក្ដារចុចខាងក្រៅ"
+
+msgid "Hide password"
+msgstr "លាក់ពាក្យសម្ងាត់"
+
+msgid "Home"
+msgstr "ទំព័រដើម"
+
+msgid "If an account matches that email, we sent instructions to continue."
+msgstr "ប្រសិនបើមានគណនីត្រូវនឹងអ៊ីមែលនោះ យើងបានផ្ញើការណែនាំដើម្បីបន្តរួចហើយ។"
+
+msgid "Image input is not configured for this model."
+msgstr "ការបញ្ចូលរូបភាពមិនត្រូវបានកំណត់សម្រាប់ម៉ូដែលនេះទេ។"
+
+msgid "Images and video"
+msgstr "រូបភាព និងវីដេអូ"
+
+msgid "Integrations"
+msgstr "ការភ្ជាប់កម្មវិធី"
+
+msgid "Invalid code"
+msgstr "លេខកូដមិនត្រឹមត្រូវ"
+
+msgid "I’m done"
+msgstr "ខ្ញុំបានបញ្ចប់"
+
+msgid "Labs"
+msgstr "មុខងារសាកល្បង"
+
+msgid "Language"
+msgstr "ភាសា"
+
+msgid "Light"
+msgstr "ភ្លឺ"
+
+msgid "Live update settings"
+msgstr "ការកំណត់ការធ្វើបច្ចុប្បន្នភាពផ្ទាល់"
+
+msgid "Live working status"
+msgstr "ស្ថានភាពការងារផ្ទាល់"
+
+msgid "Load web images automatically"
+msgstr "ផ្ទុករូបភាពគេហទំព័រដោយស្វ័យប្រវត្តិ"
+
+msgid "Loading…"
+msgstr "កំពុងផ្ទុក…"
+
+msgid "Manage team computers"
+msgstr "គ្រប់គ្រងកុំព្យូទ័រក្រុម"
+
+msgid "Meetings"
+msgstr "កិច្ចប្រជុំ"
+
+msgid "Members"
+msgstr "សមាជិក"
+
+msgid "Memory"
+msgstr "អង្គចងចាំ"
+
+msgid "Message from another agent"
+msgstr "សារពី AI Agent ផ្សេងទៀត"
+
+msgid "Messaging"
+msgstr "ការផ្ញើសារ"
+
+msgid "Model"
+msgstr "ម៉ូដែល"
+
+msgid "Model picker in chat"
+msgstr "ឧបករណ៍ជ្រើសម៉ូដែលក្នុងការជជែក"
+
+msgid "Models"
+msgstr "ម៉ូដែល AI"
+
+msgid "Monthly"
+msgstr "ប្រចាំខែ"
+
+msgid "Name"
+msgstr "ឈ្មោះ"
+
+msgid "Needs attention"
+msgstr "ត្រូវការការយកចិត្តទុកដាក់"
+
+msgid "Needs input"
+msgstr "ត្រូវការព័ត៌មានបន្ថែម"
+
+msgid "Needs takeover"
+msgstr "ត្រូវការអ្នកគ្រប់គ្រង"
+
+msgid "New"
+msgstr "ថ្មី"
+
+msgid "New bot"
+msgstr "បង្កើត Bot ថ្មី"
+
+msgid "New group chat"
+msgstr "ក្រុមជជែកថ្មី"
+
+msgid "New private space"
+msgstr "លំហឯកជនថ្មី"
+
+msgid "No AI bots yet"
+msgstr "មិនទាន់មាន AI Bots នៅឡើយទេ"
+
+msgid "No active scheduled routines"
+msgstr "មិនមានកិច្ចការកំណត់ពេលសកម្មទេ"
+
+msgid "No matching bots"
+msgstr "មិនមាន Bots ត្រូវគ្នាទេ"
+
+msgid "No recent activity yet"
+msgstr "មិនទាន់មានសកម្មភាពថ្មីៗនៅឡើយទេ"
+
+msgid "No tasks running right now"
+msgstr "មិនមានកិច្ចការកំពុងដំណើរការនៅពេលនេះទេ"
+
+msgid "Not now"
+msgstr "មិនទាន់ពេលនេះ"
+
+msgid "Notification settings"
+msgstr "ការកំណត់ការជូនដំណឹង"
+
+msgid "Notifications"
+msgstr "ការជូនដំណឹង"
+
+msgid "Open"
+msgstr "បើក"
+
+msgid "Open computer"
+msgstr "បើកកុំព្យូទ័រ"
+
+msgid "Open external link?"
+msgstr "បើកតំណខាងក្រៅមែនទេ?"
+
+msgid "Open in full window"
+msgstr "បើកពេញអេក្រង់"
+
+msgid "Open {0} computer"
+msgstr "បើកកុំព្យូទ័ររបស់ {0}"
+
+msgid "Open {0} desktop"
+msgstr "បើកផ្ទៃតុរបស់ {0}"
+
+msgid "Open {0} settings"
+msgstr "បើកការកំណត់របស់ {0}"
+
+msgid "Organization"
+msgstr "ស្ថាប័ន"
+
+msgid "Original"
+msgstr "ដើម"
+
+msgid "Page"
+msgstr "ទំព័រ"
+
+msgid "Pages"
+msgstr "ទំព័រ"
+
+msgid "Pages shared with you"
+msgstr "ទំព័រដែលបានចែករំលែកជាមួយអ្នក"
+
+msgid "Password"
+msgstr "ពាក្យសម្ងាត់"
+
+msgid "Password must be {max} characters or fewer"
+msgstr "ពាក្យសម្ងាត់ត្រូវមាន {max} តួអក្សរ ឬតិចជាងនេះ"
+
+msgid "Password recovery is currently unavailable."
+msgstr "ការស្ដារពាក្យសម្ងាត់មិនអាចប្រើបាននៅពេលនេះទេ។"
+
+msgid "Password sign-in is turned off on this server"
+msgstr "ការចូលដោយប្រើពាក្យសម្ងាត់ត្រូវបានបិទ"
+
+msgid "Pending approvals"
+msgstr "កំពុងរង់ចាំការអនុម័ត"
+
+msgid "Personal"
+msgstr "ផ្ទាល់ខ្លួន"
+
+msgid "Profile"
+msgstr "ប្រវត្តិរូប"
+
+msgid "Questions, approvals, takeover"
+msgstr "សំណួរ ការអនុម័ត និងការគ្រប់គ្រង"
+
+msgid "Queued"
+msgstr "កំពុងរង់ចាំ"
+
+msgid "Ready to help"
+msgstr "រួចរាល់ក្នុងការជួយ"
+
+msgid "Recent activity"
+msgstr "សកម្មភាពថ្មីៗ"
+
+msgid "Recent conversations"
+msgstr "ការសន្ទនាថ្មីៗ"
+
+msgid "Registration is closed"
+msgstr "ការចុះឈ្មោះត្រូវបានបិទ"
+
+msgid "Replies and completed work"
+msgstr "ការឆ្លើយតប និងការងារដែលបានបញ្ចប់"
+
+msgid "Request a new code"
+msgstr "ស្នើសុំលេខកូដថ្មី"
+
+msgid "Reset your password"
+msgstr "កំណត់ពាក្យសម្ងាត់ឡើងវិញ"
+
+msgid "Resets in {reset}"
+msgstr "កំណត់ឡើងវិញក្នុង {reset}"
+
+msgid "Retry"
+msgstr "ព្យាយាមម្ដងទៀត"
+
+msgid "Retry screen"
+msgstr "ព្យាយាមភ្ជាប់អេក្រង់ម្ដងទៀត"
+
+msgid "Routine"
+msgstr "កិច្ចការប្រចាំ"
+
+msgid "Routines"
+msgstr "កិច្ចការប្រចាំ"
+
+msgid "Rules"
+msgstr "ច្បាប់"
+
+msgid "Run history"
+msgstr "ប្រវត្តិដំណើរការ"
+
+msgid "Running"
+msgstr "កំពុងដំណើរការ"
+
+msgid "Running tasks"
+msgstr "កិច្ចការកំពុងដំណើរការ"
+
+msgid "SEDA AI"
+msgstr "SEDA AI"
+
+msgid "SEDA AI credits"
+msgstr "ឥណទាន SEDA AI"
+
+msgid "Scheduled"
+msgstr "បានកំណត់ពេល"
+
+msgid "Scheduled routines"
+msgstr "កិច្ចការកំណត់ពេល"
+
+msgid "Scheduled tasks"
+msgstr "កិច្ចការកំណត់ពេល"
+
+msgid "Search"
+msgstr "ស្វែងរក"
+
+msgid "See all"
+msgstr "មើលទាំងអស់"
+
+msgid "Send reset link"
+msgstr "ផ្ញើតំណកំណត់ឡើងវិញ"
+
+msgid "Send with Enter"
+msgstr "ផ្ញើដោយចុច Enter"
+
+msgid "Server integrations"
+msgstr "ការភ្ជាប់សេវាកម្ម"
+
+msgid "Session"
+msgstr "វគ្គប្រើប្រាស់"
+
+msgid "Settings"
+msgstr "ការកំណត់"
+
+msgid "Share"
+msgstr "ចែករំលែក"
+
+msgid "Show password"
+msgstr "បង្ហាញពាក្យសម្ងាត់"
+
+msgid "Sign In"
+msgstr "ចូលគណនី"
+
+msgid "Sign in again"
+msgstr "សូមចូលគណនីម្ដងទៀត"
+
+msgid "Sign in with passkey"
+msgstr "ចូលដោយប្រើ Passkey"
+
+msgid "Sign in with password"
+msgstr "ចូលដោយប្រើពាក្យសម្ងាត់"
+
+msgid "Sign out"
+msgstr "ចាកចេញ"
+
+msgid "Signing in…"
+msgstr "កំពុងចូលគណនី…"
+
+msgid "Sites you sign in to stay signed in for everyone in this space"
+msgstr "គេហទំព័រដែលអ្នកចូលប្រើនឹងនៅតែចូលប្រើសម្រាប់សមាជិកទាំងអស់ក្នុងលំហនេះ"
+
+msgid "Skills"
+msgstr "ជំនាញ"
+
+msgid "Skip"
+msgstr "រំលង"
+
+msgid "Something went wrong while it was starting. Try again in a moment."
+msgstr "មានបញ្ហាពេលចាប់ផ្ដើម។ សូមព្យាយាមម្ដងទៀតបន្តិចទៀត។"
+
+msgid "Something went wrong. Try again."
+msgstr "មានបញ្ហាបានកើតឡើង។ សូមព្យាយាមម្ដងទៀត។"
+
+msgid "Sound for alerts that need attention"
+msgstr "សំឡេងសម្រាប់ការជូនដំណឹងសំខាន់"
+
+msgid "Space"
+msgstr "លំហការងារ"
+
+msgid "Spaces"
+msgstr "លំហការងារ"
+
+msgid "Spending limit"
+msgstr "ដែនកំណត់ការចំណាយ"
+
+msgid "Start a conversation"
+msgstr "ចាប់ផ្ដើមការសន្ទនា"
+
+msgid "Starting"
+msgstr "កំពុងចាប់ផ្ដើម"
+
+msgid "Stop the computer first."
+msgstr "សូមបញ្ឈប់កុំព្យូទ័រជាមុនសិន។"
+
+msgid "Stream replies"
+msgstr "បង្ហាញការឆ្លើយតបផ្ទាល់"
+
+msgid "Switch language to English"
+msgstr "ប្ដូរភាសាទៅជាភាសាអង់គ្លេស"
+
+msgid "Switch language to Khmer"
+msgstr "ប្ដូរភាសាទៅជាភាសាខ្មែរ"
+
+msgid "System"
+msgstr "តាមប្រព័ន្ធ"
+
+msgid "Take control"
+msgstr "គ្រប់គ្រងផ្ទាល់"
+
+msgid "Team Computer"
+msgstr "កុំព្យូទ័រក្រុម"
+
+msgid "The screen connection closed."
+msgstr "ការភ្ជាប់ទៅអេក្រង់ត្រូវបានបិទ។"
+
+msgid "The transcript will be removed from SEDA AI."
+msgstr "អត្ថបទសន្ទនានឹងត្រូវបានលុបចេញពី SEDA AI។"
+
+msgid "This account is deactivated"
+msgstr "គណនីនេះត្រូវបានបិទដំណើរការ"
+
+msgid "This call is no longer ringing."
+msgstr "ការហៅនេះលែងរោទ៍ទៀតហើយ។"
+
+msgid "This model cannot read images. Choose a model that supports images."
+msgstr "ម៉ូដែលនេះមិនអាចអានរូបភាពបានទេ។ សូមជ្រើសម៉ូដែលដែលគាំទ្ររូបភាព។"
+
+msgid "This removes the space for everyone."
+msgstr "សកម្មភាពនេះនឹងលុបលំហការងារសម្រាប់សមាជិកទាំងអស់។"
+
+msgid "Thread"
+msgstr "ខ្សែសន្ទនា"
+
+msgid "Total bots"
+msgstr "ចំនួន Bots សរុប"
+
+msgid "Transcript"
+msgstr "អត្ថបទសន្ទនា"
+
+msgid "Try again"
+msgstr "ព្យាយាមម្ដងទៀត"
+
+msgid "Try again."
+msgstr "សូមព្យាយាមម្ដងទៀត។"
+
+msgid "Unlock SEDA AI"
+msgstr "ដោះសោ SEDA AI"
+
+msgid "Unlock with Face ID"
+msgstr "ដោះសោដោយប្រើ Face ID"
+
+msgid "Unlock with biometrics"
+msgstr "ដោះសោដោយប្រើជីវមាត្រ"
+
+msgid "Update"
+msgstr "ធ្វើបច្ចុប្បន្នភាព"
+
+msgid "Update from {name}"
+msgstr "ព័ត៌មានថ្មីពី {name}"
+
+msgid "Update from {name}: {text}"
+msgstr "ព័ត៌មានថ្មីពី {name}: {text}"
+
+msgid "Upgrade"
+msgstr "ដំឡើងកម្រិត"
+
+msgid "Usage"
+msgstr "ការប្រើប្រាស់"
+
+msgid "Use Face ID to unlock SEDA AI quickly next time you open the app."
+msgstr "ប្រើ Face ID ដើម្បីដោះសោ SEDA AI យ៉ាងរហ័សនៅពេលអ្នកបើកកម្មវិធីលើកក្រោយ។"
+
+msgid "Use SEDA AI credits"
+msgstr "ប្រើឥណទាន SEDA AI"
+
+msgid "Use your device biometrics to unlock SEDA AI quickly next time you open the app."
+msgstr "ប្រើជីវមាត្ររបស់ឧបករណ៍អ្នកដើម្បីដោះសោ SEDA AI យ៉ាងរហ័សនៅពេលអ្នកបើកកម្មវិធីលើកក្រោយ។"
+
+msgid "Vault"
+msgstr "ឃ្លាំងសុវត្ថិភាព"
+
+msgid "Verification code"
+msgstr "លេខកូដផ្ទៀងផ្ទាត់"
+
+msgid "Voice"
+msgstr "សំឡេង"
+
+msgid "Wallet"
+msgstr "កាបូប"
+
+msgid "Weekly"
+msgstr "ប្រចាំសប្ដាហ៍"
+
+msgid "Welcome back"
+msgstr "សូមស្វាគមន៍ការត្រឡប់មកវិញ"
+
+msgid "Welcome back, {firstName}"
+msgstr "សូមស្វាគមន៍ការត្រឡប់មកវិញ, {firstName}"
+
+msgid "Welcome to SEDA AI"
+msgstr "សូមស្វាគមន៍មកកាន់ SEDA AI"
+
+msgid "Working"
+msgstr "កំពុងធ្វើការ"
+
+msgid "Working bots"
+msgstr "Bots កំពុងធ្វើការ"
+
+msgid "You"
+msgstr "អ្នក"
+
+msgid "Your account"
+msgstr "គណនីរបស់អ្នក"
+
+msgid "Your computer's disk is nearly full. Free up space by removing build output and caches you no longer need."
+msgstr "ថាសកុំព្យូទ័ររបស់អ្នកជិតពេញហើយ។ សូមលុបឯកសារបណ្ដោះអាសន្នដែលមិនចាំបាច់។"
+
+msgid "Your intelligent AI team."
+msgstr "ក្រុម AI ឆ្លាតវៃរបស់អ្នក។"
+
+msgid "Your voice provider is out of credit."
+msgstr "សេវាកម្មសំឡេងរបស់អ្នកអស់ឥណទានហើយ។"
+
+msgid "Your voice provider key was rejected."
+msgstr "សោសេវាកម្មសំឡេងរបស់អ្នកត្រូវបានបដិសេធ។"
+
+msgid "just now"
+msgstr "ទើបតែឥឡូវនេះ"
+
+msgid "{amount} left"
+msgstr "នៅសល់ {amount}"
+
+msgid "{calls} calls, {tokens} tokens"
+msgstr "{calls} សំណើ, {tokens} ថូខឹន"
+
+msgid "{count}d ago"
+msgstr "{count} ថ្ងៃមុន"
+
+msgid "{count}h ago"
+msgstr "{count} ម៉ោងមុន"
+
+msgid "{count}m ago"
+msgstr "{count} នាទីមុន"
+
+msgid "{left} of {limit} left"
+msgstr "នៅសល់ {left} ក្នុងចំណោម {limit}"
+
+msgid "{name} asked"
+msgstr "{name} បានសួរ"
+
+msgid "{name} asked: {text}"
+msgstr "{name} បានសួរ: {text}"
+
+msgid "{name} is using it"
+msgstr "{name} កំពុងប្រើប្រាស់វា"
+
+msgid "{runs} runs, {tokens} tokens"
+msgstr "{runs} ដំណើរការ, {tokens} ថូខឹន"
+
+msgid "{used}% used"
+msgstr "បានប្រើ {used}%"

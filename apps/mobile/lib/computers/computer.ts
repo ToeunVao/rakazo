@@ -258,3 +258,21 @@ export function fromScreenPage(
     return false;
   }
 }
+
+/**
+ * Whether a proxied computer screen page was redirected to a different HTTP(S) origin
+ * (for example, an external access portal such as Cloudflare Access intercepting `/novnc/session/*`).
+ */
+export function isScreenRedirectedOffOrigin(
+  loadedUrl: string | null | undefined,
+  screenUrl: string,
+): boolean {
+  if (!loadedUrl || !isProxiedScreenPage(screenUrl)) return false;
+  try {
+    const loaded = new URL(loadedUrl);
+    if (loaded.protocol !== "http:" && loaded.protocol !== "https:") return false;
+    return loaded.origin !== new URL(screenUrl).origin;
+  } catch {
+    return false;
+  }
+}

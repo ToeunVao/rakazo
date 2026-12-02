@@ -36,8 +36,8 @@ describe("RakazoIntents", () => {
   });
 
   it("falls back to the app's own default server", () => {
-    const local = constant("lib/api/server-config.ts", "LOCAL_API");
-    expect(read("plugins/with-app-intents.js")).toContain(`"${local}"`);
+    const production = constant("lib/api/server-config.ts", "PRODUCTION_API");
+    expect(read("plugins/with-app-intents.js")).toContain(`"${production}"`);
   });
 });
 

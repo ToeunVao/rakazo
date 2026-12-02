@@ -8,23 +8,22 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import SignIn from "../../app/sign-in";
 import { rpc } from "../api/api";
-import type * as Endpoint from "../api/endpoint";
 import { loadSessionToken } from "../api/session";
 import type { NativeActionButtonProps } from "../native/native-controls";
 import { confirmUnsentSendLoss } from "../thread/send/unsent-send-warning";
 import {
   passwordResetCapabilities,
+  requestPasswordReset,
   sendSignInCode,
   signIn,
   signInWithCode,
-  signUp,
 } from "./api-auth";
 import { passkeysAvailable, signInWithPasskey } from "./passkey";
 import { continueWithSso } from "./sso";
 
 const route = vi.hoisted(() => ({ mode: "in", waiting: false, redirect: vi.fn() }));
 const router = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
-const server = vi.hoisted(() => ({ base: "https://example.invalid", refocus: () => {} }));
+const server = vi.hoisted(() => ({ base: "https://ai.sedabuy.com", refocus: () => {} }));
 
 vi.mock("expo-router", () => ({
   Redirect: ({ href }: { href: string }) => {
@@ -38,9 +37,11 @@ vi.mock("expo-router", () => ({
   },
 }));
 vi.mock("react-native", () => {
-  const Container = ({ children }: { children: ReactNode }) => <div>{children}</div>;
+  const Container = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     Platform: { OS: "ios" },
+    Alert: { alert: vi.fn() },
+    StyleSheet: { create: <T,>(styles: T) => styles, hairlineWidth: 1 },
     Keyboard: { dismiss: vi.fn() },
     AccessibilityInfo: { announceForAccessibility: vi.fn() },
     KeyboardAvoidingView: Container,
@@ -50,7 +51,7 @@ vi.mock("react-native", () => {
     ),
     View: Container,
     ScrollView: Container,
-    Text: ({ children }: { children: ReactNode }) => <span>{children}</span>,
+    Text: ({ children }: { children?: ReactNode }) => <span>{children}</span>,
     TextInput: ({
       accessibilityLabel,
       placeholder,
@@ -64,7 +65,7 @@ vi.mock("react-native", () => {
       onSubmitEditing,
     }: {
       accessibilityLabel?: string;
-      placeholder: string;
+      placeholder?: string;
       secureTextEntry?: boolean;
       textContentType?: string;
       autoComplete?: string;
@@ -88,8 +89,26 @@ vi.mock("react-native", () => {
         }}
       />
     ),
-    Pressable: ({ children, onPress }: { children: ReactNode; onPress: () => void }) => (
-      <button type="button" onClick={onPress}>
+    Pressable: ({
+      children,
+      onPress,
+      accessibilityLabel,
+      disabled,
+      testID,
+    }: {
+      children?: ReactNode;
+      onPress?: () => void;
+      accessibilityLabel?: string;
+      disabled?: boolean;
+      testID?: string;
+    }) => (
+      <button
+        type="button"
+        data-testid={testID}
+        aria-label={accessibilityLabel}
+        disabled={disabled}
+        onClick={() => onPress?.()}
+      >
         {children}
       </button>
     ),
@@ -97,7 +116,20 @@ vi.mock("react-native", () => {
   };
 });
 vi.mock("react-native-safe-area-context", () => ({
-  SafeAreaView: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  SafeAreaView: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
+}));
+vi.mock("../../components/i18n/language-globe-button", () => ({
+  LanguageGlobeButton: ({ testID }: { testID?: string }) => (
+    <button type="button" data-testid={testID ?? "language-globe"} aria-label="Language">
+      EN
+    </button>
+  ),
+}));
+vi.mock("../../components/ui/app-mark", () => ({
+  AppMark: () => <div data-testid="seda-app-mark" />,
+}));
+vi.mock("../../components/native/native-symbol", () => ({
+  NativeSymbol: ({ ios }: { ios: string }) => <span data-symbol={ios} />,
 }));
 vi.mock("../../components/native/native-action-button", () => ({
   NativeActionButton: ({
@@ -121,6 +153,26 @@ vi.mock("../../components/native/native-action-button", () => ({
 vi.mock("../native/native", () => ({
   useMobileTokens: () => tokensForAppearance("light"),
   useResolvedAppearance: () => "light",
+}));
+vi.mock("../native/haptics", () => ({
+  hapticImpact: vi.fn(),
+  hapticSelection: vi.fn(),
+}));
+vi.mock("expo-secure-store", () => ({
+  canUseBiometricAuthentication: () => false,
+  getItemAsync: vi.fn(async () => null),
+  setItemAsync: vi.fn(async () => undefined),
+  deleteItemAsync: vi.fn(async () => undefined),
+}));
+vi.mock("./biometric-lock", () => ({
+  isBiometricHardwareAvailable: () => false,
+  getBiometricLockSnapshot: () => ({
+    available: false,
+    enabled: false,
+    locked: false,
+    loaded: true,
+  }),
+  enableBiometricLock: vi.fn(async () => false),
 }));
 vi.mock("expo-apple-authentication", () => ({
   isAvailableAsync: vi.fn(async () => true),
@@ -152,11 +204,6 @@ vi.mock("../api/api", () => ({
   }),
   rpc: vi.fn(),
 }));
-vi.mock("../api/endpoint", async (importOriginal) => ({
-  ...(await importOriginal<typeof Endpoint>()),
-  displayApiHost: () => "example.invalid",
-  usesCustomApiBase: () => false,
-}));
 vi.mock("../api/session", () => ({
   currentSessionGeneration: () => 1,
   loadSessionToken: vi.fn().mockResolvedValue(null),
@@ -173,12 +220,15 @@ vi.mock("../composer/incoming-share", () => ({ hasIncomingShare: () => route.wai
 vi.mock("./sso", () => ({ continueWithSso: vi.fn() }));
 vi.mock("./passkey", () => ({ passkeysAvailable: vi.fn(), signInWithPasskey: vi.fn() }));
 vi.mock("../thread/send/unsent-send-warning", () => ({ confirmUnsentSendLoss: vi.fn() }));
-vi.mock("../api/user-error", () => ({ credentialIssueText: vi.fn(), errorText: vi.fn() }));
+vi.mock("../api/user-error", () => ({
+  credentialIssueText: vi.fn((issue: string) => `Invalid ${issue}`),
+  errorText: vi.fn((_err: unknown, fallback: string) => fallback),
+}));
 
 const capabilities = {
   passwordAuth: true,
   passwordReset: true,
-  resetUrl: "https://example.invalid/reset-password",
+  resetUrl: "https://ai.sedabuy.com/reset-password",
   sso: null,
 };
 const exampleSso = { name: "Example", availability: "available" as const };
@@ -188,40 +238,43 @@ let root: Root;
 beforeEach(() => {
   route.mode = "in";
   route.waiting = false;
-  server.base = "https://example.invalid";
+  server.base = "https://ai.sedabuy.com";
   vi.clearAllMocks();
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.mocked(loadSessionToken).mockResolvedValue(null as never);
   vi.mocked(passwordResetCapabilities).mockResolvedValue(capabilities);
   vi.mocked(passkeysAvailable).mockReset().mockResolvedValue(false);
   vi.mocked(signInWithPasskey).mockReset();
-  // No waiting messages: every ordinary sign-in goes through without a prompt.
   vi.mocked(confirmUnsentSendLoss).mockResolvedValue(true);
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
 });
+
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
   vi.unstubAllGlobals();
 });
+
 async function render() {
   await act(async () => root.render(<SignIn />));
 }
+
 function labelOf(node: Element) {
   return node.textContent?.replace(/\s+/g, " ").trim() ?? "";
 }
-function ssoButtons() {
-  return [...host.querySelectorAll("button")].filter(
-    (button) => labelOf(button) === "Continue with Example",
+
+function button(label: string) {
+  return [...host.querySelectorAll("button")].find(
+    (btn) => labelOf(btn) === label || btn.getAttribute("aria-label") === label,
   );
 }
-function button(label: string) {
-  return [...host.querySelectorAll("button")].find((button) => labelOf(button) === label);
-}
+
 function input(label: string) {
   return host.querySelector<HTMLInputElement>(`input[aria-label="${label}"]`);
 }
+
 async function type(field: HTMLInputElement, value: string) {
   const setValue = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
   await act(async () => {
@@ -229,436 +282,124 @@ async function type(field: HTMLInputElement, value: string) {
     field.dispatchEvent(new Event("input", { bubbles: true }));
   });
 }
+
 async function press(label: string) {
-  await act(async () => button(label)!.click());
+  const btn = button(label);
+  expect(btn, `Missing button "${label}"`).toBeDefined();
+  await act(async () => btn!.click());
 }
-function expectBefore(first: Element, second: Element) {
-  expect(first.compareDocumentPosition(second) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-}
 
-it.each(["in", "up"])("offers a provider before the email form in %s mode", async (mode) => {
-  route.mode = mode;
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, sso: exampleSso });
+it("renders minimal SEDA AI login with zero server URL, server selector, Rakazo branding, or fake social buttons", async () => {
   await render();
-  expect(input("Email")).toBeNull();
-  expect(button("Continue with Example")).toBeDefined();
-  expect(button("Continue with email")).toBeDefined();
-  expect(host.textContent).toContain("Welcome to Rakazo");
-  expect(host.textContent).not.toContain("account?");
-  await press("Continue with email");
-  expect(input("Email")).not.toBeNull();
-  expect(input("Name") === null).toBe(mode === "in");
-  // Switching between signing in and creating an account stays on the email form.
-  await press(mode === "in" ? "Sign up" : "Sign in");
-  expect(input("Email")).not.toBeNull();
-  expect(input("Name") === null).toBe(mode === "up");
-  expect(button("Back")).toBeDefined();
-  await press("Back");
-  expect(input("Email")).toBeNull();
-});
+  expect(host.textContent).toContain("SEDA AI");
+  expect(host.textContent).toContain("Your intelligent AI team.");
+  expect(host.textContent).toContain("Welcome back");
+  expect(host.querySelector('[data-testid="seda-app-mark"]')).not.toBeNull();
+  expect(host.querySelector('[data-testid="login-language-globe"]')).not.toBeNull();
+  expect(input("Email address")).not.toBeNull();
+  expect(input("Password")).not.toBeNull();
+  expect(button("Sign In")).toBeDefined();
+  expect(button("Forgot password?")).toBeDefined();
 
-it.each(["in", "up"])(
-  "shows one primary SSO action without credentials in SSO-only %s mode",
-  async (mode) => {
-    route.mode = mode;
-    vi.mocked(passwordResetCapabilities).mockResolvedValue({
-      ...capabilities,
-      passwordAuth: false,
-      sso: exampleSso,
-    });
-    await render();
-    expect(ssoButtons()).toHaveLength(1);
-    expect(ssoButtons()[0]!.disabled).toBe(false);
-    expect(host.querySelector('button[data-prominence="quiet"]')).toBeNull();
-    expect(host.querySelector("input")).toBeNull();
-  },
-);
-
-it("offers native provider controls and uses browser OAuth for sign-in", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({
-    ...capabilities,
-    sso: null,
-    providers: [
-      { id: "oidc", name: "Company" },
-      { id: "google", name: "Google" },
-      { id: "apple", name: "Apple" },
-    ],
-  });
-  vi.mocked(continueWithSso).mockResolvedValue(false);
-  await render();
-  expect(input("Email")).toBeNull();
-  expect(button("Continue with Google")).toBeDefined();
-  expect(button("Continue with Apple")).toBeDefined();
-  expect(host.querySelector("[data-native-provider]")).not.toBeNull();
-  expect(button("Continue with email")).toBeDefined();
-  expect(
-    button("Continue with email")!.compareDocumentPosition(button("Continue with Company")!) &
-      Node.DOCUMENT_POSITION_FOLLOWING,
-  ).toBeTruthy();
-  await press("Continue with Company");
-  expect(continueWithSso).toHaveBeenCalledWith("sign-in", "oidc");
-  await press("Continue with Google");
-  expect(continueWithSso).toHaveBeenCalledWith("sign-in", "google");
-  await press("Continue with Apple");
-  expect(continueWithSso).toHaveBeenCalledWith("sign-in", "apple");
-  await press("Continue with email");
-  expect(input("Email")).not.toBeNull();
-});
-
-it("hides social buttons when the server configures none", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, sso: null });
-  await render();
+  // Mandatory invisible server configuration & clean branding
+  expect(host.textContent).not.toContain("ai.sedabuy.com");
+  expect(host.textContent).not.toContain("http");
+  expect(host.textContent).not.toContain("Server");
+  expect(host.textContent).not.toContain("Rakazo");
   expect(host.textContent).not.toContain("Continue with");
-  expect(input("Email")).not.toBeNull();
 });
 
-it("hides SSO when switching to password recovery", async () => {
+it("toggles password visibility with the show/hide password control", async () => {
   await render();
-  const forgot = [...host.querySelectorAll("button")].find(
-    (button) => button.textContent === "Forgot password?",
-  )!;
-  act(() => forgot.click());
-  expect(ssoButtons()).toHaveLength(0);
-  expect(host.querySelector('input[type="password"]')).toBeNull();
-  expect(host.querySelector('button[data-prominence="primary"]')?.textContent).toBe(
-    "Send reset link",
-  );
+  expect(input("Password")?.type).toBe("password");
+  await press("Show password");
+  expect(input("Password")?.type).toBe("text");
+  await press("Hide password");
+  expect(input("Password")?.type).toBe("password");
 });
 
-it("drops the code step when the server changes", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
-  vi.mocked(sendSignInCode).mockResolvedValue();
-  await render();
-  await type(input("Email")!, "ada@example.test");
-  await press("Continue");
-  expect(input("Code")).not.toBeNull();
-
-  server.base = "https://other.invalid";
-  await act(async () => server.refocus());
-  expect(input("Code")).toBeNull();
-  expect(button("Continue")).toBeDefined();
-});
-
-it("ignores a code sent by the previous server", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
-  vi.mocked(sendSignInCode).mockImplementation(async () => {
-    server.base = "https://other.invalid";
-  });
-  await render();
-  await type(input("Email")!, "ada@example.test");
-  await press("Continue");
-  expect(input("Code")).toBeNull();
-});
-
-it.each(["in", "up"])("signs in with an emailed code by default in %s mode", async (mode) => {
-  route.mode = mode;
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
-  vi.mocked(sendSignInCode).mockResolvedValue();
-  vi.mocked(signInWithCode).mockResolvedValue();
-  vi.mocked(rpc).mockResolvedValue({ needsSetup: false } as never);
-  await render();
-  expect(button("Use password")).toBeUndefined();
-  if (mode === "up") await type(input("Name")!, "Ada");
-  await type(input("Email")!, " ada@example.test ");
-  await press("Continue");
-  expect(sendSignInCode).toHaveBeenCalledWith("ada@example.test");
-  expect(host.textContent).toContain("Check your email");
-
-  const code = input("Code")!;
-  expect(code.dataset.textContentType).toBe("oneTimeCode");
-  expect(code.autocomplete).toBe("one-time-code");
-  expect(code.inputMode).toBe("numeric");
-  expect(code.maxLength).toBe(6);
-  await type(code, "123 45");
-  expect(signInWithCode).not.toHaveBeenCalled();
-  await type(code, "123456");
-  expect(signInWithCode).toHaveBeenCalledOnce();
-  expect(signInWithCode).toHaveBeenCalledWith(
-    "ada@example.test",
-    "123456",
-    mode === "up" ? "Ada" : undefined,
-  );
-  expect(router.replace).toHaveBeenCalledWith("/");
-});
-
-it("returns from the code step with the email kept", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
-  vi.mocked(sendSignInCode).mockResolvedValue();
-  await render();
-  await type(input("Email")!, "ada@example.test");
-  await press("Continue");
-  await press("Back");
-  expect(input("Code")).toBeNull();
-  expect(input("Email")!.value).toBe("ada@example.test");
-  await press("Continue");
-  expect(sendSignInCode).toHaveBeenCalledTimes(2);
-});
-
-it("asks before a sign-in deletes the queue a rejected session kept", async () => {
+it("asks before sign-in deletes an unsent queue and navigates into SEDA AI on success", async () => {
   vi.mocked(confirmUnsentSendLoss).mockResolvedValue(false);
   vi.mocked(signIn).mockResolvedValue({ verificationRequired: false });
   await render();
-  await type(input("Email")!, "ada@example.test");
+  await type(input("Email address")!, "ada@sedabuy.com");
   await type(input("Password")!, "example-password");
-  await press("Sign in");
+  await press("Sign In");
   expect(confirmUnsentSendLoss).toHaveBeenCalledExactlyOnceWith("sign-in");
   expect(signIn).not.toHaveBeenCalled();
   expect(router.replace).not.toHaveBeenCalled();
 
   vi.mocked(confirmUnsentSendLoss).mockResolvedValue(true);
-  vi.mocked(rpc).mockResolvedValue({ needsSetup: false } as never);
-  await press("Sign in");
-  expect(signIn).toHaveBeenCalledExactlyOnceWith("ada@example.test", "example-password");
+  vi.mocked(rpc).mockResolvedValue({ needsSignupSurvey: false } as never);
+  await press("Sign In");
+  expect(signIn).toHaveBeenCalledExactlyOnceWith("ada@sedabuy.com", "example-password");
   expect(router.replace).toHaveBeenCalledWith("/");
 });
 
-it("asks an external sign-in before it deletes the kept queue", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, sso: exampleSso });
-  vi.mocked(confirmUnsentSendLoss).mockResolvedValue(false);
+it("handles password reset flow and hides password input while recovering", async () => {
+  vi.mocked(requestPasswordReset).mockResolvedValue();
   await render();
-  await press("Continue with Example");
-  expect(confirmUnsentSendLoss).toHaveBeenCalledExactlyOnceWith("sign-in");
-  expect(continueWithSso).not.toHaveBeenCalled();
+  await press("Forgot password?");
+  expect(input("Password")).toBeNull();
+  expect(button("Send reset link")).toBeDefined();
+  await type(input("Email address")!, "ada@sedabuy.com");
+  await press("Send reset link");
+  expect(requestPasswordReset).toHaveBeenCalledExactlyOnceWith(
+    "ada@sedabuy.com",
+    "https://ai.sedabuy.com/reset-password",
+  );
+  expect(host.textContent).toContain("Check your email");
+  await press("Back to sign in");
+  expect(input("Password")).not.toBeNull();
 });
 
-it("ignores a second tap while an external sign-in waits on the queue check", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, sso: exampleSso });
+it("signs in with an emailed one-time code when password is left blank and server supports emailCode", async () => {
+  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
+  vi.mocked(sendSignInCode).mockResolvedValue();
+  vi.mocked(signInWithCode).mockResolvedValue();
+  vi.mocked(rpc).mockResolvedValue({ needsSignupSurvey: false } as never);
+  await render();
+  await type(input("Email address")!, "ada@sedabuy.com");
+  await press("Continue");
+  expect(sendSignInCode).toHaveBeenCalledWith("ada@sedabuy.com");
+  const codeField = input("Code")!;
+  expect(codeField).not.toBeNull();
+  expect(codeField.maxLength).toBe(6);
+  await type(codeField, "123456");
+  expect(signInWithCode).toHaveBeenCalledWith("ada@sedabuy.com", "123456", undefined);
+  expect(router.replace).toHaveBeenCalledWith("/");
+});
+
+it("offers server-configured SSO providers in SSO-only mode and guards duplicate taps", async () => {
+  vi.mocked(passwordResetCapabilities).mockResolvedValue({
+    ...capabilities,
+    passwordAuth: false,
+    sso: exampleSso,
+  });
   const decide = deferred<boolean>();
   vi.mocked(confirmUnsentSendLoss).mockReturnValue(decide.promise);
   await render();
-  const sso = ssoButtons()[0]!;
-  await act(async () => sso.click());
-  await act(async () => sso.click());
+  const ssoBtn = button("Continue with Example")!;
+  expect(ssoBtn).toBeDefined();
+  await act(async () => ssoBtn.click());
+  await act(async () => ssoBtn.click());
   expect(confirmUnsentSendLoss).toHaveBeenCalledOnce();
-
   await act(async () => decide.resolve(false));
   expect(continueWithSso).not.toHaveBeenCalled();
-  expect(router.replace).not.toHaveBeenCalled();
-  // Cancelling released the button, so a later attempt asks again.
-  await press("Continue with Example");
-  expect(confirmUnsentSendLoss).toHaveBeenCalledTimes(2);
 });
 
-it("signs in with a typed password and emails a code when it is blank", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
-  vi.mocked(signIn).mockResolvedValue({ verificationRequired: false });
-  vi.mocked(rpc).mockResolvedValue({ needsSetup: false } as never);
+it("offers passkey sign-in when available and signs in on tap", async () => {
+  vi.mocked(passkeysAvailable).mockResolvedValue(true);
+  vi.mocked(signInWithPasskey).mockResolvedValue(true);
+  vi.mocked(rpc).mockResolvedValue({ needsSignupSurvey: false } as never);
   await render();
-  expect(button("Forgot password?")).toBeDefined();
-  const primary = () => host.querySelector('button[data-prominence="primary"]')?.textContent;
-  expect(primary()).toBe("Continue");
-  await type(input("Email")!, "ada@example.test");
-  await type(input("Password")!, "example-password");
-  expect(primary()).toBe("Sign in");
-  await press("Sign in");
-  expect(signIn).toHaveBeenCalledWith("ada@example.test", "example-password");
-  expect(sendSignInCode).not.toHaveBeenCalled();
-});
-
-it("verifies the code even if a password was typed while it was sent", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
-  const sent = deferred();
-  vi.mocked(sendSignInCode).mockReturnValue(sent.promise);
-  vi.mocked(signInWithCode).mockResolvedValue();
-  vi.mocked(rpc).mockResolvedValue({ needsSetup: false } as never);
-  await render();
-  await type(input("Email")!, "ada@example.test");
-  await press("Continue");
-  await type(input("Password")!, "example-password");
-  await act(async () => sent.resolve());
-  await type(input("Code")!, "123456");
-  expect(signInWithCode).toHaveBeenCalledWith("ada@example.test", "123456", undefined);
-  expect(signIn).not.toHaveBeenCalled();
-});
-
-it("keeps the password form without code sign-in", async () => {
-  await render();
-  expect(host.querySelector('input[type="password"]')).not.toBeNull();
-  expect(button("Use password")).toBeUndefined();
-  expect(button("Use email code")).toBeUndefined();
-});
-
-it("sends the code on the first Continue but never submits an unfinished code", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
-  await render();
-  await type(input("Email")!, "ada@example.test");
-  expect(button("Continue")!.disabled).toBe(false);
-  await press("Continue");
-  expect(sendSignInCode).toHaveBeenCalledTimes(1);
-  const code = input("Code")!;
-  await type(code, "12345");
-  expect(button("Continue")!.disabled).toBe(true);
-  await act(async () => {
-    code.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
-  });
-  expect(signInWithCode).not.toHaveBeenCalled();
-  expect(sendSignInCode).toHaveBeenCalledTimes(1);
-});
-
-it("opens the app after code sign-in without server setup", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
-  vi.mocked(rpc).mockResolvedValue({ needsSetup: true } as never);
-  await render();
-  await type(input("Email")!, "ada@example.test");
-  await press("Continue");
-  await type(input("Code")!, "123456");
-  expect(signInWithCode).toHaveBeenCalledWith("ada@example.test", "123456", undefined);
-  expect(rpc).not.toHaveBeenCalledWith("integrationSetup/get");
+  await press("Sign in with passkey");
+  expect(signInWithPasskey).toHaveBeenCalledOnce();
   expect(router.replace).toHaveBeenCalledWith("/");
 });
 
-it("asks the signup survey before opening the app", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, emailCode: true });
-  vi.mocked(rpc).mockResolvedValue({ needsSignupSurvey: true } as never);
+it("redirects straight to the workspace when an active session already exists", async () => {
+  vi.mocked(loadSessionToken).mockResolvedValue("valid-session-token");
   await render();
-  await type(input("Email")!, "ada@example.test");
-  await press("Continue");
-  await type(input("Code")!, "123456");
-  expect(rpc).toHaveBeenCalledWith("me", undefined, expect.anything());
-  expect(router.replace).toHaveBeenCalledWith("/signup-survey");
-});
-
-function buttonNamed(label: string) {
-  return [...host.querySelectorAll("button")].find((button) => button.textContent === label);
-}
-
-it("offers a secondary passkey sign-in only in sign-in mode on a supported server", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({
-    ...capabilities,
-    passkeyRpId: "example.invalid",
-  });
-  vi.mocked(passkeysAvailable).mockResolvedValue(true);
-  vi.mocked(signInWithPasskey).mockResolvedValue(false);
-  await render();
-  const passkey = buttonNamed("Sign in with passkey")!;
-  expect(passkeysAvailable).toHaveBeenLastCalledWith(
-    expect.objectContaining({ passkeyRpId: "example.invalid" }),
-  );
-  expect(passkey.dataset.prominence).toBe("secondary");
-  expectBefore(host.querySelector('button[data-prominence="primary"]')!, passkey);
-  await act(async () => passkey.click());
-  expect(signInWithPasskey).toHaveBeenCalledOnce();
-
-  act(() => buttonNamed("Sign up")!.click());
-  expect(buttonNamed("Sign in with passkey")).toBeUndefined();
-});
-
-it.each(["in", "up"])("offers passkey sign-in in the provider chooser in %s mode", async (mode) => {
-  route.mode = mode;
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({
-    ...capabilities,
-    sso: exampleSso,
-    passkeyRpId: "example.invalid",
-  });
-  vi.mocked(passkeysAvailable).mockResolvedValue(true);
-  vi.mocked(signInWithPasskey).mockResolvedValue(false);
-  await render();
-  expectBefore(button("Continue with email")!, button("Continue with passkey")!);
-  await press("Continue with passkey");
-  expect(signInWithPasskey).toHaveBeenCalledOnce();
-
-  await press("Continue with email");
-  expect(button("Sign in with passkey")).toBeUndefined();
-  await press("Back");
-  expect(button("Continue with passkey")).toBeDefined();
-});
-
-it("asks the signup survey after an external sign-in creates the account", async () => {
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({
-    ...capabilities,
-    passkeyRpId: "example.invalid",
-  });
-  vi.mocked(passkeysAvailable).mockResolvedValue(true);
-  vi.mocked(signInWithPasskey).mockResolvedValue(true);
-  vi.mocked(rpc).mockResolvedValue({ needsSignupSurvey: true } as never);
-  await render();
-  await act(async () => buttonNamed("Sign in with passkey")!.click());
-  expect(router.replace).toHaveBeenCalledWith("/signup-survey");
-});
-
-it("hides passkey sign-in where the device or server cannot use it", async () => {
-  await render();
-  expect(buttonNamed("Sign in with passkey")).toBeUndefined();
-});
-
-it.each(["in", "up"])(
-  "reveals and hides the password in %s mode without changing it",
-  async (mode) => {
-    route.mode = mode;
-    await render();
-    const password = input("Password")!;
-    await type(password, "example-password");
-    expect(password.type).toBe("password");
-    expect(password.autocomplete).toBe(mode === "in" ? "current-password" : "new-password");
-
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('button[aria-label="Show password"]')!.click(),
-    );
-    expect(password.type).toBe("text");
-    expect(password.value).toBe("example-password");
-
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('button[aria-label="Hide password"]')!.click(),
-    );
-    expect(password.type).toBe("password");
-    expect(password.value).toBe("example-password");
-
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('button[aria-label="Show password"]')!.click(),
-    );
-    // The last matching action switches modes rather than submitting the form.
-    await act(async () =>
-      [...host.querySelectorAll("button")]
-        .findLast((button) => button.textContent === (mode === "in" ? "Sign up" : "Sign in"))!
-        .click(),
-    );
-    expect(input("Password")!.type).toBe("password");
-  },
-);
-
-it("hides a revealed password after switching servers", async () => {
-  await render();
-  await type(input("Password")!, "example-password");
-  await act(async () =>
-    host.querySelector<HTMLButtonElement>('button[aria-label="Show password"]')!.click(),
-  );
-  expect(input("Password")!.type).toBe("text");
-
-  server.base = "https://other.invalid";
-  await act(async () => server.refocus());
-  expect(input("Password")!.type).toBe("password");
-  expect(input("Password")!.value).toBe("example-password");
-});
-
-it.each(["in", "up"])(
-  "returns to the pending share after password authentication (%s)",
-  async (mode) => {
-    route.mode = mode;
-    route.waiting = true;
-    vi.mocked(signUp).mockResolvedValue({ verificationRequired: false });
-    await render();
-    await type(input("Email")!, "share@example.test");
-    await type(input("Password")!, "test-password-123");
-    await act(async () =>
-      host.querySelector<HTMLButtonElement>('button[data-prominence="primary"]')!.click(),
-    );
-    expect(router.replace).toHaveBeenCalledWith("/share");
-  },
-);
-
-it("returns to the pending share after SSO", async () => {
-  route.waiting = true;
-  vi.mocked(passwordResetCapabilities).mockResolvedValue({ ...capabilities, sso: exampleSso });
-  vi.mocked(continueWithSso).mockResolvedValue(true);
-  await render();
-  await press("Continue with Example");
-  expect(continueWithSso).toHaveBeenCalledWith("sign-in", "oidc");
-  expect(router.replace).toHaveBeenCalledWith("/share");
-});
-
-it("returns an existing session to the pending share", async () => {
-  route.waiting = true;
-  vi.mocked(loadSessionToken).mockResolvedValue("fake-session");
-  await render();
-  expect(route.redirect).toHaveBeenCalledWith("/share");
+  expect(route.redirect).toHaveBeenCalledWith("/");
 });

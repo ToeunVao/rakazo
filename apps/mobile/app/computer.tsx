@@ -49,6 +49,7 @@ import {
   embeddableScreenUrl,
   fromScreenPage,
   isProxiedScreenPage,
+  isScreenRedirectedOffOrigin,
   nextLoadedScreenUrl,
   retainScreenSource,
   screenPageState,
@@ -870,8 +871,13 @@ function ScreenWebView({
         } else if (nativeKeyboard) onKeyboardMessage?.(event.nativeEvent.data);
       }}
       onLoadStart={(event) => {
-        loadedPageUrl.current = event?.nativeEvent?.url ?? null;
+        const nextUrl = event?.nativeEvent?.url ?? null;
+        loadedPageUrl.current = nextUrl;
         onLoadStart?.();
+        if (isScreenRedirectedOffOrigin(nextUrl, sourceUrl.current)) {
+          reportStarted.current = true;
+          onScreenState?.("failed");
+        }
       }}
       style={{ flex: 1, backgroundColor: tokens.background }}
       pointerEvents={interactive ? "auto" : "none"}

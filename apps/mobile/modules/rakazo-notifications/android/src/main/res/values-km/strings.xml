@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+  <string name="rakazo_channel_live">ស្ថានភាពភ្នាក់ងារផ្ទាល់</string>
+  <string name="rakazo_channel_messages">សារពីភ្នាក់ងារ AI</string>
+  <string name="rakazo_channel_scheduled">ការងារតាមកាលវិភាគ</string>
+  <string name="rakazo_channel_attention">ត្រូវការការយកចិត្តទុកដាក់</string>
+
+  <string name="rakazo_live_one">%1$s កំពុងធ្វើការ</string>
+  <string name="rakazo_live_many">%1$s និង %2$d ទៀតកំពុងធ្វើការ</string>
+  <string name="rakazo_live_working">កំពុងធ្វើការ</string>
+
+  <string name="rakazo_scheduled_title">%1$s · ការងារតាមកាលវិភាគ</string>
+  <string name="rakazo_replied_group">%1$s បានឆ្លើយតបក្នុង %2$s</string>
+  <string name="rakazo_replied">%1$s បានឆ្លើយតប</string>
+
+  <string name="rakazo_attention_failed">%1$s មានបញ្ហា</string>
+  <string name="rakazo_attention_takeover">%1$s ត្រូវការអ្នកនៅលើអេក្រង់</string>
+  <string name="rakazo_attention_input">%1$s ត្រូវការការបញ្ចូលពីអ្នក</string>
+</resources>
