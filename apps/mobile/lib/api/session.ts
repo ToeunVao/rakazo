@@ -4,6 +4,7 @@ import {
   rotateArtifactCacheSession,
   rotatedArtifactCacheToken,
 } from "../artifacts/artifact-cache-session";
+import { clearEdgeAccessSession } from "../auth/edge-access";
 import { rememberSignedIn } from "../auth/returning-user";
 import { forgetReferrals } from "../billing/referral";
 import { stopLiveNotifications } from "../notifications/live-notifications";
@@ -219,8 +220,10 @@ export async function clearSessionToken(options: { keepUnsent?: boolean } = {}):
   sessionFallback = undefined;
   const clearingScope = invalidateSessionCaches(false, false, options.keepUnsent);
   const clearingToken = clearStoredSessionToken(generation);
+  const clearingAccess = options.keepUnsent ? Promise.resolve() : clearEdgeAccessSession();
   await stopLiveNotifications(true).catch(() => undefined);
   const tokenCleared = await clearingToken;
+  await clearingAccess;
   await clearingScope;
   if (generation === sessionGeneration) publishSessionGeneration();
   return tokenCleared;

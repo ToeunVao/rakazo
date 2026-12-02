@@ -29,23 +29,27 @@ export default ({ config }: ConfigContext): ExpoConfig => {
 
   // Self-signed iOS builds use their own bundle id and team. Config plugins derive extension ids
   // from ios.bundleIdentifier, and EAS appExtensions and the share extension's app group follow.
-  const ownBundleId = env("RAKAZO_IOS_BUNDLE_ID");
+  const ownBundleId = env("SEDA_IOS_BUNDLE_ID") ?? env("RAKAZO_IOS_BUNDLE_ID");
   if (ownBundleId && !BUNDLE_ID.test(ownBundleId)) {
     throw new Error("RAKAZO_IOS_BUNDLE_ID must be a reverse-DNS bundle identifier.");
   }
-  const ownTeamId = env("RAKAZO_APPLE_TEAM_ID");
+  const ownAndroidPackage = env("SEDA_ANDROID_PACKAGE");
+  if (ownAndroidPackage && !BUNDLE_ID.test(ownAndroidPackage)) {
+    throw new Error("SEDA_ANDROID_PACKAGE must be a reverse-DNS package identifier.");
+  }
+  const ownTeamId = env("SEDA_APPLE_TEAM_ID") ?? env("RAKAZO_APPLE_TEAM_ID");
   if (ownTeamId && !APPLE_TEAM_ID.test(ownTeamId)) {
     throw new Error("RAKAZO_APPLE_TEAM_ID must be a 10-character Apple Developer Team ID.");
   }
-  const ownProjectId = env("RAKAZO_EXPO_PROJECT_ID");
+  const ownProjectId = env("SEDA_EXPO_PROJECT_ID") ?? env("RAKAZO_EXPO_PROJECT_ID");
   if (ownProjectId && !EXPO_PROJECT_ID.test(ownProjectId)) {
     throw new Error("RAKAZO_EXPO_PROJECT_ID must be an Expo project ID.");
   }
-  const ownOwner = env("RAKAZO_EXPO_OWNER");
+  const ownOwner = env("SEDA_EXPO_OWNER") ?? env("RAKAZO_EXPO_OWNER");
 
   const prevBundleId = result.ios?.bundleIdentifier;
   const movedOffUpstreamBundle = Boolean(ownBundleId && ownBundleId !== prevBundleId);
-  if (ownBundleId || ownTeamId) {
+  if (ownBundleId || ownTeamId || ownAndroidPackage) {
     const appGroup = ownBundleId ? `group.${ownBundleId}` : undefined;
     const rewrittenEas =
       ownBundleId && prevBundleId && appGroup
@@ -53,11 +57,23 @@ export default ({ config }: ConfigContext): ExpoConfig => {
         : undefined;
     result = {
       ...result,
-      ios: {
-        ...result.ios,
-        ...(ownBundleId ? { bundleIdentifier: ownBundleId } : {}),
-        ...(ownTeamId ? { appleTeamId: ownTeamId } : {}),
-      },
+      ...(ownBundleId || ownTeamId
+        ? {
+            ios: {
+              ...result.ios,
+              ...(ownBundleId ? { bundleIdentifier: ownBundleId } : {}),
+              ...(ownTeamId ? { appleTeamId: ownTeamId } : {}),
+            },
+          }
+        : {}),
+      ...(ownAndroidPackage
+        ? {
+            android: {
+              ...result.android,
+              package: ownAndroidPackage,
+            },
+          }
+        : {}),
       ...(appGroup && result.plugins
         ? {
             plugins: result.plugins.map((plugin) =>
@@ -88,7 +104,11 @@ export default ({ config }: ConfigContext): ExpoConfig => {
       ...withoutOwner,
       ...(ownOwner ? { owner: ownOwner } : {}),
       extra: { ...result.extra, eas: { ...result.extra?.eas, projectId: ownProjectId } },
-      updates: { ...result.updates, url: `https://u.expo.dev/${ownProjectId}` },
+      updates: {
+        ...result.updates,
+        ...(result.updates?.enabled === false ? { enabled: true } : {}),
+        url: `https://u.expo.dev/${ownProjectId}`,
+      },
     };
   } else {
     if (movedOffUpstreamBundle) {

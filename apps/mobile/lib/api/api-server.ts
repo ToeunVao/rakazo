@@ -52,16 +52,19 @@ function noteConfirmedSpaceSwitch(): void {
 }
 export async function loadApiBase() {
   let apiBase = defaultApiBase();
-  try {
-    const stored = await SecureStore.getItemAsync(ENDPOINT_KEY);
-    if (stored) {
-      const parsed = normalizeApiBase(stored);
-      if (parsed.ok) {
-        apiBase = parsed.url;
+  const allowCustomEndpoint = typeof __DEV__ === "undefined" || __DEV__;
+  if (allowCustomEndpoint) {
+    try {
+      const stored = await SecureStore.getItemAsync(ENDPOINT_KEY);
+      if (stored) {
+        const parsed = normalizeApiBase(stored);
+        if (parsed.ok) {
+          apiBase = parsed.url;
+        }
       }
+    } catch {
+      // SecureStore is unavailable in some test / web hosts.
     }
-  } catch {
-    // SecureStore is unavailable in some test / web hosts.
   }
   await loadServerHeaders(apiBase);
   await loadSavedServers();

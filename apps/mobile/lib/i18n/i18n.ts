@@ -7,6 +7,7 @@ import { messages as fr } from "@rakazo/i18n/locales/fr/messages.po";
 import { messages as he } from "@rakazo/i18n/locales/he/messages.po";
 import { messages as hi } from "@rakazo/i18n/locales/hi/messages.po";
 import { messages as ja } from "@rakazo/i18n/locales/ja/messages.po";
+import { messages as km } from "@rakazo/i18n/locales/km/messages.po";
 import { messages as ko } from "@rakazo/i18n/locales/ko/messages.po";
 import { messages as nl } from "@rakazo/i18n/locales/nl/messages.po";
 import { messages as pl } from "@rakazo/i18n/locales/pl/messages.po";
@@ -25,6 +26,7 @@ import { htmlLangForLocale, resolveUiLocale, UI_LOCALE_STORAGE_KEY } from "./ui-
 
 const catalogs: Record<UiLocale, Messages> = {
   en,
+  km,
   "zh-CN": zhCN,
   "zh-TW": zhTW,
   ru,
@@ -202,6 +204,12 @@ export async function setUiLocale(locale: UiLocale): Promise<UiLocale> {
     () => undefined,
   );
   return write;
+}
+
+/** Switches directly between English and Khmer for the quick language globe control. */
+export async function toggleEnglishKhmerLocale(): Promise<UiLocale> {
+  const next: UiLocale = getActiveUiLocale() === "km" ? "en" : "km";
+  return setUiLocale(next);
 }
 
 /** Test-only: set the in-memory locale without I/O. */

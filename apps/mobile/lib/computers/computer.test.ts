@@ -6,6 +6,7 @@ import {
   embeddableScreenUrl,
   fromScreenPage,
   isProxiedScreenPage,
+  isScreenRedirectedOffOrigin,
   nextLoadedScreenUrl,
   readScreenUrl,
   retainScreenSource,
@@ -432,5 +433,20 @@ describe("proxied screen pages", () => {
     );
     expect(isProxiedScreenPage("https://screen.example.test/embed")).toBe(false);
     expect(isProxiedScreenPage("not a url")).toBe(false);
+  });
+
+  it("flags off-origin HTTP(S) redirects on proxied screens so access portals fail fast", () => {
+    const screen = "https://ai.example.test/novnc/session/view/1.t/vnc.html";
+    expect(
+      isScreenRedirectedOffOrigin("https://team.access.example.test/cdn-cgi/access/login", screen),
+    ).toBe(true);
+    expect(isScreenRedirectedOffOrigin(screen, screen)).toBe(false);
+    expect(isScreenRedirectedOffOrigin("about:blank", screen)).toBe(false);
+    expect(
+      isScreenRedirectedOffOrigin(
+        "https://elsewhere.example.test/",
+        "https://screen.example.test/embed",
+      ),
+    ).toBe(false);
   });
 });

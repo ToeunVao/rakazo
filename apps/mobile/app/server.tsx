@@ -31,6 +31,7 @@ import { useMobileTokens, useResolvedAppearance } from "../lib/native/native";
 import { confirmUnsentSendLoss } from "../lib/thread/send/unsent-send-warning";
 
 export default function ServerScreen() {
+  const isDevDiagnostics = typeof __DEV__ === "undefined" || __DEV__;
   const call = useContext(CallKeyboardContext);
   const sideInsets = useSideInsets();
   const { t } = useLingui();
@@ -51,11 +52,21 @@ export default function ServerScreen() {
   const saving = useRef(false);
   const removing = useRef(new Set<string>());
 
-  useEffect(() => {
-    return () => {
+  useEffect(
+    () => () => {
       active.current = false;
-    };
-  }, []);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!isDevDiagnostics) {
+      if (router.canGoBack()) router.back();
+      else router.replace("/");
+    }
+  }, [isDevDiagnostics, router]);
+
+  if (!isDevDiagnostics) return null;
 
   function close() {
     if (!active.current) return;

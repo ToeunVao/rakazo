@@ -53,21 +53,21 @@ describe("normalizeApiBase", () => {
 });
 
 describe("display and warnings", () => {
-  it("falls back to loopback when the compile-time endpoint is invalid", async () => {
+  it("falls back to the SEDA AI production server when the compile-time endpoint is invalid", async () => {
     vi.stubEnv("EXPO_PUBLIC_API_URL", "ftp://files.example.com");
     vi.resetModules();
     const endpoint = await import("./endpoint.js");
 
-    expect(endpoint.defaultApiBase()).toBe("http://127.0.0.1:3100");
+    expect(endpoint.defaultApiBase()).toBe("https://ai.sedabuy.com");
     vi.unstubAllEnvs();
   });
 
-  it("falls back to loopback when the compile-time endpoint is public HTTP", async () => {
+  it("falls back to the SEDA AI production server when the compile-time endpoint is public HTTP", async () => {
     vi.stubEnv("EXPO_PUBLIC_API_URL", "http://app.example.com");
     vi.resetModules();
     const endpoint = await import("./endpoint.js");
 
-    expect(endpoint.defaultApiBase()).toBe("http://127.0.0.1:3100");
+    expect(endpoint.defaultApiBase()).toBe("https://ai.sedabuy.com");
     vi.unstubAllEnvs();
   });
 
@@ -142,7 +142,7 @@ describe("probeApiBase", () => {
 
     await expect(probeApiBase("https://app.example.com", fetchImpl)).resolves.toMatchObject({
       ok: false,
-      error: "Could not reach that server",
+      error: "Could not reach SEDA AI",
     });
   });
 
@@ -157,7 +157,7 @@ describe("probeApiBase", () => {
 
     await expect(pending).resolves.toMatchObject({
       ok: false,
-      error: "Could not reach that server",
+      error: "Could not reach SEDA AI",
     });
     expect(fetchImpl.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
   });
@@ -172,7 +172,7 @@ describe("probeApiBase", () => {
 
     await expect(pending).resolves.toMatchObject({
       ok: false,
-      error: "Could not reach that server",
+      error: "Could not reach SEDA AI",
     });
     expect(cancel).toHaveBeenCalledOnce();
   });
