@@ -53,6 +53,7 @@ import {
   getBiometricLockSnapshot,
   isBiometricHardwareAvailable,
 } from "../lib/auth/biometric-lock";
+import { startEdgeAccessSignIn } from "../lib/auth/edge-access";
 import { passkeysAvailable, signInWithPasskey } from "../lib/auth/passkey";
 import { continueWithSso } from "../lib/auth/sso";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
@@ -385,11 +386,25 @@ export default function SignIn() {
                         accessibilityRole="button"
                         onPress={() => {
                           hapticSelection();
-                          setCapabilityAttempt((value) => value + 1);
+                          void startEdgeAccessSignIn(apiBase).then((ok) => {
+                            if (ok) setCapabilityAttempt((value) => value + 1);
+                          });
                         }}
                         style={[styles.primaryButton, { backgroundColor: brand.accentFill }]}
                       >
                         <Text style={[styles.primaryButtonText, { color: brand.accentForeground }]}>
+                          {t`Verify access`}
+                        </Text>
+                      </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          hapticSelection();
+                          setCapabilityAttempt((value) => value + 1);
+                        }}
+                        style={[styles.secondaryButton, { borderColor: brand.hairline }]}
+                      >
+                        <Text style={[styles.secondaryButtonText, { color: tokens.foreground }]}>
                           {t`Try again`}
                         </Text>
                       </Pressable>
@@ -829,6 +844,18 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: "600",
     letterSpacing: -0.1,
+  },
+  secondaryButton: {
+    minHeight: 48,
+    borderRadius: 14,
+    borderWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: 20,
+  },
+  secondaryButtonText: {
+    fontSize: 15,
+    fontWeight: "600",
   },
   passkeyButton: {
     marginTop: 4,
