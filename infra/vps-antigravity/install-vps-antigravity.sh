@@ -1,11 +1,12 @@
 #!/usr/bin/env bash
 # Reproducible, idempotent installer for the isolated VPS-native Google Antigravity service.
-# Compatible with Ubuntu + aaPanel + Apache + Rootless Docker (/run/user/3004/docker.sock).
+# Verified for Ubuntu 24.04 + aaPanel + Apache + Rootless Docker (rakazo-sandbox UID 3004).
 #
 # Guarantees:
+# - Preflight fails fast if `setfacl` (`acl` package) or Node.js 22+ is missing.
 # - Installs the self-contained service bundle (`seda-antigravity-service.mjs`) + SHA-256 verification.
 # - Uses the exact verified Node.js 22+ binary path in systemd (`@@NODE_BIN@@`).
-# - Resolves Rootless Docker container UID/GID directly from `/proc/<pid>/uid_map` & `gid_map`.
+# - Resolves actual Rootless Docker container UID & GID from `/proc/<pid>/{uid_map,gid_map}`.
 # - Keeps `service.token` owned by root:root (0600); delivered to systemd via `LoadCredential=`.
 # - Preserves existing Google OAuth credentials (`home/.gemini/`) and `service.token` on upgrades.
 # - Touches zero Apache, Docker, Cloudflare, production databases, or hosted websites.
@@ -18,6 +19,7 @@ INSTALL_ROOT="/opt/ai-team/antigravity"
 SERVICE_USER="seda-antigravity"
 RAKAZO_DOCKER_UID="${RAKAZO_DOCKER_UID:-3004}"
 CONTAINER_APP_UID="${CONTAINER_APP_UID:-1000}"
+CONTAINER_APP_GID="${CONTAINER_APP_GID:-1000}"
 BUNDLE_PATH=""
 AGY_BIN_OVERRIDE=""
 NO_ROOT=0
@@ -38,27 +40,34 @@ if [[ "${NO_ROOT}" -eq 0 && "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
-# 0. Verify exact Node.js 22+ executable (must be accessible outside /root for systemd)
+# 0. Strict Preflight Checks (fail fast before changing anything on disk)
 NODE_RAW="$(command -v node || true)"
 if [[ -z "${NODE_RAW}" ]]; then
-  echo "Node.js 22+ is required (not found in PATH)." >&2
+  echo "PREFLIGHT FAILED: Node.js 22+ is required (not found in PATH)." >&2
   exit 1
 fi
 NODE_BIN="$(readlink -f "${NODE_RAW}")"
 NODE_MAJOR="$("${NODE_BIN}" -p 'process.versions.node.split(".")[0]' 2>/dev/null || echo 0)"
 if [[ "${NODE_MAJOR}" -lt 22 ]]; then
-  echo "Node.js 22+ is required (found ${NODE_BIN}: $("${NODE_BIN}" -v 2>/dev/null || echo unknown))." >&2
+  echo "PREFLIGHT FAILED: Node.js 22+ is required (found ${NODE_BIN}: $("${NODE_BIN}" -v 2>/dev/null || echo unknown))." >&2
   exit 1
 fi
 if [[ "${NO_ROOT}" -eq 0 && "${NODE_BIN}" == /root/* ]]; then
-  echo "Node binary ${NODE_BIN} is inside /root and unreadable by ${SERVICE_USER}. Install Node system-wide." >&2
+  echo "PREFLIGHT FAILED: Node binary ${NODE_BIN} is inside /root and unreadable by ${SERVICE_USER}." >&2
   exit 1
 fi
 for bin in curl git openssl; do
-  command -v "${bin}" >/dev/null 2>&1 || { echo "Missing required command: ${bin}" >&2; exit 1; }
+  command -v "${bin}" >/dev/null 2>&1 || { echo "PREFLIGHT FAILED: Missing required command: ${bin}" >&2; exit 1; }
 done
+if [[ "${NO_ROOT}" -eq 0 ]]; then
+  if ! command -v setfacl >/dev/null 2>&1 || ! command -v getfacl >/dev/null 2>&1; then
+    echo "PREFLIGHT FAILED: 'setfacl' / 'getfacl' (package 'acl') is required for Rootless Docker socket permissions." >&2
+    echo "Install it first with: sudo apt-get update && sudo apt-get install -y acl" >&2
+    exit 1
+  fi
+fi
 
-# Pure /proc/<pid>/uid_map (or gid_map) resolver: maps `inner_id` -> host ID.
+# Pure /proc/<pid>/uid_map (or gid_map) resolver: maps inner container ID -> host ID.
 resolve_proc_id_map() {
   local map_file="$1"
   local target_id="$2"
@@ -76,28 +85,26 @@ resolve_proc_id_map() {
   ' "${map_file}"
 }
 
-resolve_rootless_container_host_uid() {
-  local host_uid=""
-  local pid=""
-  # Prefer actual kernel /proc/<pid>/uid_map from running Rootless Docker daemon / container under UID 3004.
+resolve_rootless_mapped_id() {
+  local kind="$1" # uid_map or gid_map
+  local inner_id="$2"
+  local sub_file="$3" # /etc/subuid or /etc/subgid
+  local mapped=""
+
   for candidate in $(pgrep -u "${RAKAZO_DOCKER_UID}" -f "dockerd|rootlesskit|containerd" 2>/dev/null || true); do
-    if host_uid=$(resolve_proc_id_map "/proc/${candidate}/uid_map" "${CONTAINER_APP_UID}" 2>/dev/null); then
-      pid="${candidate}"
-      break
+    if mapped=$(resolve_proc_id_map "/proc/${candidate}/${kind}" "${inner_id}" 2>/dev/null); then
+      echo "${mapped}"
+      return 0
     fi
   done
-  if [[ -n "${host_uid}" ]]; then
-    echo "${host_uid}"
-    return 0
-  fi
-  # Fallback to /etc/subuid only when no Rootless Docker process is running yet.
+
   local docker_user
   docker_user=$(getent passwd "${RAKAZO_DOCKER_UID}" | cut -d: -f1 || true)
-  if [[ -n "${docker_user}" && -r /etc/subuid ]]; then
+  if [[ -n "${docker_user}" && -r "${sub_file}" ]]; then
     local sub_start
-    sub_start=$(awk -F: -v u="${docker_user}" -v uid="${RAKAZO_DOCKER_UID}" '$1==u || $1==uid {print $2; exit}' /etc/subuid)
+    sub_start=$(awk -F: -v u="${docker_user}" -v uid="${RAKAZO_DOCKER_UID}" '$1==u || $1==uid {print $2; exit}' "${sub_file}")
     if [[ -n "${sub_start}" ]]; then
-      echo $((sub_start + CONTAINER_APP_UID - 1))
+      echo $((sub_start + inner_id - 1))
       return 0
     fi
   fi
@@ -145,7 +152,7 @@ else
   install -m 0640 "${BUNDLE_PATH}" "${INSTALL_ROOT}/app/seda-antigravity-service.mjs"
 fi
 
-# Verify installed bundle executes with the exact Node binary
+# Verify installed bundle executes with the exact verified Node binary
 "${NODE_BIN}" "${INSTALL_ROOT}/app/seda-antigravity-service.mjs" --self-check
 
 # 5. Generate root:root 0600 service token once (idempotent — never overwrites on upgrade)
@@ -155,7 +162,7 @@ if [[ ! -f "${TOKEN_FILE}" ]]; then
   openssl rand -base64 32 > "${TOKEN_FILE}"
 fi
 
-# 6. Apply ownership, permissions, and Rootless Docker /proc-resolved ACLs
+# 6. Apply ownership, permissions, and verified Rootless Docker /proc-resolved ACLs
 if [[ "${NO_ROOT}" -eq 0 ]]; then
   chown root:"${SERVICE_USER}" "${INSTALL_ROOT}" "${INSTALL_ROOT}/bin" "${INSTALL_ROOT}/app" "${INSTALL_ROOT}/run"
   chmod 750 "${INSTALL_ROOT}" "${INSTALL_ROOT}/bin" "${INSTALL_ROOT}/app" "${INSTALL_ROOT}/run"
@@ -166,6 +173,7 @@ if [[ "${NO_ROOT}" -eq 0 ]]; then
   chmod 700 "${INSTALL_ROOT}/run/secrets"
   chmod 600 "${TOKEN_FILE}"
 
+  # OAuth home is strictly 0700 owned by seda-antigravity (zero ACLs granted to Docker UIDs)
   chown -R "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_ROOT}/home" "${INSTALL_ROOT}/workspaces" "${INSTALL_ROOT}/logs"
   chmod 700 "${INSTALL_ROOT}/home"
   chmod 750 "${INSTALL_ROOT}/workspaces" "${INSTALL_ROOT}/logs"
@@ -173,20 +181,27 @@ if [[ "${NO_ROOT}" -eq 0 ]]; then
   chown "${SERVICE_USER}:${SERVICE_USER}" "${INSTALL_ROOT}/run/socket"
   chmod 770 "${INSTALL_ROOT}/run/socket"
 
-  CONTAINER_NODE_HOST_UID="${RAKAZO_CONTAINER_HOST_UID:-$(resolve_rootless_container_host_uid || true)}"
-  if command -v setfacl >/dev/null 2>&1; then
-    for target_uid in "${RAKAZO_DOCKER_UID}" ${CONTAINER_NODE_HOST_UID:+${CONTAINER_NODE_HOST_UID}}; do
-      setfacl -m "u:${target_uid}:x" "${INSTALL_ROOT}" "${INSTALL_ROOT}/run" "${INSTALL_ROOT}/run/secrets"
-      setfacl -m "u:${target_uid}:rx" "${INSTALL_ROOT}/run/socket"
-      # Default ACL ensures recreated service.sock after every systemd restart stays connectable
-      setfacl -d -m "m::rw" "${INSTALL_ROOT}/run/socket"
-      setfacl -d -m "u:${target_uid}:rw" "${INSTALL_ROOT}/run/socket"
-      setfacl -m "u:${target_uid}:r" "${TOKEN_FILE}"
-    done
-    echo "Applied Rootless Docker ACLs for host UID ${RAKAZO_DOCKER_UID}${CONTAINER_NODE_HOST_UID:+ and /proc-resolved container node UID ${CONTAINER_NODE_HOST_UID}}."
-  else
-    echo "Warning: setfacl not installed. Install 'acl' before mounting socket into Rootless Docker." >&2
+  CONTAINER_NODE_HOST_UID="${RAKAZO_CONTAINER_HOST_UID:-$(resolve_rootless_mapped_id uid_map "${CONTAINER_APP_UID}" /etc/subuid || true)}"
+  CONTAINER_NODE_HOST_GID="${RAKAZO_CONTAINER_HOST_GID:-$(resolve_rootless_mapped_id gid_map "${CONTAINER_APP_GID}" /etc/subgid || true)}"
+
+  if [[ -z "${CONTAINER_NODE_HOST_UID}" ]]; then
+    echo "PREFLIGHT FAILED: Unable to resolve host UID for container user ${CONTAINER_APP_UID} under Rootless Docker UID ${RAKAZO_DOCKER_UID}." >&2
+    exit 1
   fi
+
+  for target_uid in "${RAKAZO_DOCKER_UID}" "${CONTAINER_NODE_HOST_UID}"; do
+    setfacl -m "u:${target_uid}:x" "${INSTALL_ROOT}" "${INSTALL_ROOT}/run" "${INSTALL_ROOT}/run/secrets"
+    setfacl -m "u:${target_uid}:rx" "${INSTALL_ROOT}/run/socket"
+    # Default ACL ensures recreated service.sock after every systemd restart stays connectable even under :ro mount
+    setfacl -d -m "m::rw" "${INSTALL_ROOT}/run/socket"
+    setfacl -d -m "u:${target_uid}:rw" "${INSTALL_ROOT}/run/socket"
+    setfacl -m "u:${target_uid}:r" "${TOKEN_FILE}"
+  done
+
+  # Verify ACLs took effect on socket dir and token file
+  getfacl -p "${INSTALL_ROOT}/run/socket" | grep -q "default:user:${CONTAINER_NODE_HOST_UID}:rw-"
+  getfacl -p "${TOKEN_FILE}" | grep -q "user:${CONTAINER_NODE_HOST_UID}:r--"
+  echo "Verified Rootless Docker ACLs for UID ${RAKAZO_DOCKER_UID} and container node host UID/GID ${CONTAINER_NODE_HOST_UID}/${CONTAINER_NODE_HOST_GID:-unknown}."
 else
   chmod 700 "${INSTALL_ROOT}/home" "${INSTALL_ROOT}/run/secrets"
   chmod 600 "${TOKEN_FILE}"

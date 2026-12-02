@@ -211,6 +211,7 @@ export function createVpsAntigravityServer(options: VpsServiceOptions): {
           effort: payload.effort,
           conversationId: payload.conversationId,
           timeoutMs: payload.timeoutMs,
+          sandbox: true,
           signal: controller.signal,
           onUpdate: (update: TaskUpdate) => {
             if (!res.writableEnded) {

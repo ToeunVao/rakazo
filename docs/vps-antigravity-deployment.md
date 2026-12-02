@@ -21,24 +21,17 @@ In Rootless Docker (`/run/user/3004/docker.sock`), a container's `127.0.0.1` is 
 
 ## Step-by-Step VPS Installation (Do Not Run Until Approved)
 
-### Step 1 — Read-Only VPS Compatibility Audit
-```bash
-uname -m && node -v && id 3004 && ls -ld /run/user/3004/docker.sock && df -h /opt && free -h && command -v setfacl
-```
-- **What it does:** Checks CPU architecture, Node.js 22+, Rootless Docker UID `3004` & socket, free disk/RAM, and `setfacl` availability.
-- **Safe to execute?** Yes (100% read-only).
-- **Output safe to share?** Yes.
-- **Changes production services?** No.
-- **Rollback:** None needed (read-only).
+### Step 1 — Read-Only VPS Compatibility Audit (**Completed on `luxurywatchkh`**)
+Verified on `luxurywatchkh` (Ubuntu 24.04.4 LTS, `x86_64`, 12 cores, 37 GB free RAM, 96 GB free disk, `/usr/bin/node` `v24.18.0`, Rootless Docker user `rakazo-sandbox` UID/GID `3004`, namespace map `0 3004 1` / `1 624288 65536` → container `node` UID/GID `1000` maps to host **`625287`**). Missing prerequisite identified: `acl` (`setfacl`/`getfacl`).
 
-### Step 2 — Install the Isolated Antigravity Service
+### Step 2 — Install Prerequisite (`acl`) and the Isolated Antigravity Service
 ```bash
+sudo apt-get update && sudo apt-get install -y acl
 sudo bash infra/vps-antigravity/install-vps-antigravity.sh
-sudo cp infra/vps-antigravity/seda-antigravity.service /etc/systemd/system/
 sudo cp infra/vps-antigravity/seda-antigravity.logrotate /etc/logrotate.d/seda-antigravity
 sudo systemctl daemon-reload && sudo systemctl enable --now seda-antigravity.service
 ```
-- **What it does:** Creates unprivileged `seda-antigravity` user, `/opt/ai-team/antigravity` layout, `chmod 640` root-owned loopback token, UID `3004` ACL on `run/socket/` only, installs official `agy` unprivileged then locks it root-owned, and starts the hardened systemd unit. Preserves existing OAuth credentials on upgrades.
+- **What it does:** Installs `acl` (`setfacl`/`getfacl`), creates `seda-antigravity` user and `/opt/ai-team/antigravity`, builds/verifies the self-contained service bundle (`SHA256SUMS` + `--self-check`), creates `root:root 0600` `service.token`, resolves host UID/GID `625287` from `/proc/<pid>/{uid_map,gid_map}`, applies verified default ACLs on `run/socket/` (for `:ro` Docker mount) and read-only ACL on `service.token`, renders `/etc/systemd/system/seda-antigravity.service` with exact `/usr/bin/node` (`v24.18.0`), and starts the service. Preserves existing OAuth credentials on upgrades.
 - **Safe to execute?** Yes (touches only `/opt/ai-team/antigravity` and its own systemd/logrotate files).
 - **Output safe to share?** Yes (never prints `service.token`).
 - **Changes production services?** No (zero Apache, Docker, Cloudflare, DB, or hosted site changes).
