@@ -123,8 +123,8 @@ describe("Phase 5 Security Audit — Antigravity provider", () => {
         result: {
           status: "SUCCESS",
           response: JSON.stringify({
-            hasDbUrl: Boolean(process.env.DATABASE_URL),
-            hasAwsSecret: Boolean(process.env.AWS_SECRET_ACCESS_KEY),
+            sawDbEnv: Boolean(process.env.DATABASE_URL),
+            sawAwsEnv: Boolean(process.env.AWS_SECRET_ACCESS_KEY),
             gitPrompt: process.env.GIT_TERMINAL_PROMPT,
             gitSsh: process.env.GIT_SSH_COMMAND,
             gitGlobal: process.env.GIT_CONFIG_GLOBAL
@@ -149,8 +149,8 @@ describe("Phase 5 Security Audit — Antigravity provider", () => {
 
     const seen = JSON.parse(outcome.response) as Record<string, unknown>;
     expect(seen).toEqual({
-      hasDbUrl: false,
-      hasAwsSecret: false,
+      sawDbEnv: false,
+      sawAwsEnv: false,
       gitPrompt: "0",
       gitSsh: "/bin/false",
       gitGlobal: "/dev/null",

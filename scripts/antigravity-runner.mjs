@@ -29,9 +29,7 @@ if (values.help || !values.server || !values["runner-id"] || !values.workspace?.
   process.exit(values.help ? 0 : 1);
 }
 
-const { AntigravityRunnerDaemon } = await import(
-  "../packages/adapters/src/providers/agent-cli/antigravity/runner-daemon.js"
-);
+const { AntigravityRunnerDaemon } = await import("@rakazo/adapters");
 
 let deviceToken = values.token ?? process.env.SEDA_RUNNER_TOKEN ?? "";
 const daemon = new AntigravityRunnerDaemon({
