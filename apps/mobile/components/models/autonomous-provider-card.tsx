@@ -7,18 +7,20 @@ export interface MobileAutonomousProviderCardProps {
   providerName: string;
   connected: boolean;
   statusLabel: string;
+  cliVersion?: string;
+  vpsStatus?: "online" | "auth_required" | "offline";
   models: readonly { id: string; label: string }[];
   initialMode?: "cli" | "sdk";
   initialModel?: string;
   initialWorkspace?: string;
-  initialRunner?: "local" | "remote";
+  initialRunner?: "vps" | "remote";
   initialAccess?: "read-only" | "edit-workspace";
   onTestConnection?: (mode: "cli" | "sdk") => Promise<{ ok: boolean; detail: string }>;
   onSaveConfig?: (config: {
     executionMode: "cli" | "sdk";
     model: string;
     workspace: string;
-    runner: "local" | "remote";
+    runner: "vps" | "remote";
     access: "read-only" | "edit-workspace";
   }) => Promise<void>;
   onConnect?: () => void;
@@ -27,17 +29,19 @@ export interface MobileAutonomousProviderCardProps {
 
 /**
  * Mobile configuration card for autonomous agent providers, using the native design tokens
- * and server-provided provider labels (EN + KM, Light + Dark).
+ * and server-provided provider labels (EN + KM, Light + Dark). Defaults to VPS execution.
  */
 export function MobileAutonomousProviderCard({
   providerName,
   connected,
   statusLabel,
+  cliVersion,
+  vpsStatus = "offline",
   models,
   initialMode = "cli",
   initialModel = "auto",
-  initialWorkspace = "",
-  initialRunner = "local",
+  initialWorkspace = "/opt/ai-team/antigravity/workspaces/sedabuy",
+  initialRunner = "vps",
   initialAccess = "read-only",
   onTestConnection,
   onSaveConfig,
@@ -49,16 +53,26 @@ export function MobileAutonomousProviderCard({
   const [executionMode, setExecutionMode] = useState<"cli" | "sdk">(initialMode);
   const [model, setModel] = useState(initialModel);
   const [workspace, setWorkspace] = useState(initialWorkspace);
-  const [runner, setRunner] = useState<"local" | "remote">(initialRunner);
+  const [runner, setRunner] = useState<"vps" | "remote">(initialRunner);
   const [access, setAccess] = useState<"read-only" | "edit-workspace">(initialAccess);
   const [testDetail, setTestDetail] = useState<string | null>(null);
+
+  const runtimeLabel =
+    vpsStatus === "online"
+      ? t`VPS online`
+      : vpsStatus === "auth_required"
+        ? t`Sign in required`
+        : t`VPS offline`;
 
   return (
     <View style={[styles.card, { backgroundColor: tokens.card, borderColor: tokens.border }]}>
       <View style={styles.headerRow}>
         <View style={styles.flex}>
           <Text style={[styles.title, { color: tokens.foreground }]}>{providerName}</Text>
-          <Text style={[styles.subtitle, { color: tokens.mutedForeground }]}>{statusLabel}</Text>
+          <Text style={[styles.subtitle, { color: tokens.mutedForeground }]}>
+            {statusLabel} ({runtimeLabel}
+            {cliVersion ? `, v${cliVersion}` : ""})
+          </Text>
         </View>
         <Pressable
           accessibilityRole="button"
@@ -120,9 +134,9 @@ export function MobileAutonomousProviderCard({
         ))}
       </View>
 
-      <Text style={[styles.label, { color: tokens.mutedForeground }]}>{t`Execution runner`}</Text>
+      <Text style={[styles.label, { color: tokens.mutedForeground }]}>{t`Execution location`}</Text>
       <View style={styles.row}>
-        {(["local", "remote"] as const).map((option) => (
+        {(["vps", "remote"] as const).map((option) => (
           <Pressable
             key={option}
             accessibilityRole="button"
@@ -133,7 +147,7 @@ export function MobileAutonomousProviderCard({
             ]}
           >
             <Text style={{ color: tokens.foreground, fontSize: 13 }}>
-              {option === "local" ? t`Local` : t`Remote`}
+              {option === "vps" ? t`VPS` : t`Remote`}
             </Text>
           </Pressable>
         ))}

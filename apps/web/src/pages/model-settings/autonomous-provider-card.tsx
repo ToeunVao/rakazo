@@ -5,18 +5,20 @@ export interface AutonomousProviderCardProps {
   providerName: string;
   connected: boolean;
   statusLabel: string;
+  cliVersion?: string;
+  vpsStatus?: "online" | "auth_required" | "offline";
   models: readonly { id: string; label: string }[];
   initialMode?: "cli" | "sdk";
   initialModel?: string;
   initialWorkspace?: string;
-  initialRunner?: "local" | "remote";
+  initialRunner?: "vps" | "remote";
   initialAccess?: "read-only" | "edit-workspace";
   onTestConnection?: (mode: "cli" | "sdk") => Promise<{ ok: boolean; detail: string }>;
   onSaveConfig?: (config: {
     executionMode: "cli" | "sdk";
     model: string;
     workspace: string;
-    runner: "local" | "remote";
+    runner: "vps" | "remote";
     access: "read-only" | "edit-workspace";
   }) => Promise<void>;
   onConnect?: () => void;
@@ -25,17 +27,19 @@ export interface AutonomousProviderCardProps {
 
 /**
  * Provider-neutral configuration card for autonomous coding agent providers (rendered using the
- * provider name and models supplied by the server catalog).
+ * provider name and models supplied by the server catalog). Defaults to VPS execution.
  */
 export function AutonomousProviderCard({
   providerName,
   connected,
   statusLabel,
+  cliVersion,
+  vpsStatus = "offline",
   models,
   initialMode = "cli",
   initialModel = "auto",
-  initialWorkspace = "",
-  initialRunner = "local",
+  initialWorkspace = "/opt/ai-team/antigravity/workspaces/sedabuy",
+  initialRunner = "vps",
   initialAccess = "read-only",
   onTestConnection,
   onSaveConfig,
@@ -46,7 +50,7 @@ export function AutonomousProviderCard({
   const [executionMode, setExecutionMode] = useState<"cli" | "sdk">(initialMode);
   const [model, setModel] = useState(initialModel);
   const [workspace, setWorkspace] = useState(initialWorkspace);
-  const [runner, setRunner] = useState<"local" | "remote">(initialRunner);
+  const [runner, setRunner] = useState<"vps" | "remote">(initialRunner);
   const [access, setAccess] = useState<"read-only" | "edit-workspace">(initialAccess);
   const [testResult, setTestResult] = useState<string | null>(null);
 
@@ -61,6 +65,13 @@ export function AutonomousProviderCard({
     await onSaveConfig({ executionMode, model, workspace, runner, access });
   }
 
+  const runtimeLabel =
+    vpsStatus === "online"
+      ? t`VPS online`
+      : vpsStatus === "auth_required"
+        ? t`Sign in required`
+        : t`VPS offline`;
+
   return (
     <section
       aria-label={providerName}
@@ -69,7 +80,10 @@ export function AutonomousProviderCard({
       <div className="flex items-center justify-between gap-3">
         <div>
           <h3 className="text-base font-semibold text-foreground">{providerName}</h3>
-          <p className="text-xs text-muted-foreground">{statusLabel}</p>
+          <p className="text-xs text-muted-foreground">
+            {statusLabel} ({runtimeLabel}
+            {cliVersion ? `, v${cliVersion}` : ""})
+          </p>
         </div>
         <div className="flex items-center gap-2">
           {connected ? (
@@ -115,9 +129,9 @@ export function AutonomousProviderCard({
         </div>
 
         <div className="space-y-1">
-          <span className="text-xs font-medium text-muted-foreground">{t`Execution runner`}</span>
+          <span className="text-xs font-medium text-muted-foreground">{t`Execution location`}</span>
           <div className="flex gap-2">
-            {(["local", "remote"] as const).map((option) => (
+            {(["vps", "remote"] as const).map((option) => (
               <button
                 key={option}
                 type="button"
@@ -129,7 +143,7 @@ export function AutonomousProviderCard({
                     : "border-border text-foreground"
                 }`}
               >
-                {option === "local" ? t`Local` : t`Remote`}
+                {option === "vps" ? t`VPS` : t`Remote`}
               </button>
             ))}
           </div>

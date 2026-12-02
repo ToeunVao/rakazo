@@ -1,0 +1,47 @@
+[Unit]
+Description=SEDA AI Google Antigravity Isolated VPS Execution Service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=seda-antigravity
+Group=seda-antigravity
+WorkingDirectory=/opt/ai-team/antigravity
+
+Environment=NODE_ENV=production
+Environment=HOME=/opt/ai-team/antigravity/home
+Environment=PATH=/opt/ai-team/antigravity/bin:/usr/local/bin:/usr/bin:/bin
+Environment=ANTIGRAVITY_VPS_HOST=127.0.0.1
+Environment=ANTIGRAVITY_VPS_PORT=4195
+Environment=ANTIGRAVITY_MAX_CONCURRENT=2
+Environment=ANTIGRAVITY_CLI_BIN=/opt/ai-team/antigravity/bin/agy
+Environment=ANTIGRAVITY_TOKEN_FILE=/opt/ai-team/antigravity/run/service.token
+Environment=ANTIGRAVITY_WORKSPACES=/opt/ai-team/antigravity/workspaces/sedabuy,/opt/ai-team/antigravity/workspaces/rakazo
+
+ExecStart=/usr/bin/node /opt/ai-team/antigravity/app/scripts/antigravity-vps-service.mjs
+Restart=always
+RestartSec=5
+StandardOutput=append:/opt/ai-team/antigravity/logs/service.log
+StandardError=append:/opt/ai-team/antigravity/logs/service.log
+
+# Resource limits (prevent runaway agents from starving production websites)
+CPUQuota=150%
+MemoryMax=2G
+TasksMax=128
+
+# Strict OS sandboxing (blocks Apache, Docker socket, /root, and other hosted sites)
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictSUIDSGID=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+ReadWritePaths=/opt/ai-team/antigravity
+InaccessiblePaths=/var/run/docker.sock /etc/apache2 /root
+
+[Install]
+WantedBy=multi-user.target
