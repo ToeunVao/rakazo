@@ -10,6 +10,8 @@ import type { MediaModelList } from "../media/media-models.js";
 import {
   ANTIGRAVITY_CLI_CREDENTIAL_SOURCE,
   ANTIGRAVITY_CLI_PROVIDER_ID,
+  ANTIGRAVITY_DISPLAY_NAME,
+  ANTIGRAVITY_PROVIDER_ID,
 } from "../providers/agent-cli/antigravity/provider-id.js";
 import {
   OPENCODE_CLI_CREDENTIAL_SOURCE,
@@ -237,6 +239,9 @@ export const modelProviders = {
   },
   [ANTIGRAVITY_CLI_PROVIDER_ID]: {
     hostCredentials: { source: ANTIGRAVITY_CLI_CREDENTIAL_SOURCE, resolvedAtRequest: true },
+  },
+  [ANTIGRAVITY_PROVIDER_ID]: {
+    hostCredentials: { source: ANTIGRAVITY_DISPLAY_NAME, resolvedAtRequest: true },
   },
 } satisfies Record<string, ModelProviderDefinition>;
 

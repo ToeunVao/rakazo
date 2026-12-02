@@ -5,5 +5,11 @@
  */
 export const ANTIGRAVITY_CLI_PROVIDER_ID = "antigravity-cli";
 
+/** Per-bot selectable Google Antigravity autonomous software development agent provider. */
+export const ANTIGRAVITY_PROVIDER_ID = "antigravity";
+
+export const ANTIGRAVITY_DISPLAY_NAME = "Google Antigravity";
+export const ANTIGRAVITY_DESCRIPTION = "Autonomous software development agent";
+
 /** What the deployment's host credentials are, for the existing "Uses this server's own …" line. */
 export const ANTIGRAVITY_CLI_CREDENTIAL_SOURCE = "CLI";

@@ -4,7 +4,11 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { privateFolder } from "../../../cli-models/cli-process.js";
 import type { AcpAgentDescriptor } from "../../../runtime/acp/acp-agent.js";
-import { ANTIGRAVITY_CLI_PROVIDER_ID } from "./provider-id.js";
+import {
+  ANTIGRAVITY_CLI_PROVIDER_ID,
+  ANTIGRAVITY_DISPLAY_NAME,
+  ANTIGRAVITY_PROVIDER_ID,
+} from "./provider-id.js";
 
 /** The CLI's own folder inside its home, which holds its sessions and, off macOS, its sign-in. */
 const ACP_FOLDER = "antigravity-acp";
@@ -85,4 +89,11 @@ export const antigravityAgent: AcpAgentDescriptor = {
       : update.sessionUpdate === "tool_call" && typeof update.title === "string"
         ? update.title
         : undefined,
+};
+
+/** Per-bot selectable Google Antigravity descriptor reusing the same hardened ACP launch/session rules. */
+export const antigravityBotAgent: AcpAgentDescriptor = {
+  ...antigravityAgent,
+  id: ANTIGRAVITY_PROVIDER_ID,
+  label: ANTIGRAVITY_DISPLAY_NAME,
 };
