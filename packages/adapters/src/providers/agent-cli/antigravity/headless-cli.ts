@@ -16,7 +16,7 @@ import type {
 } from "./task-events.js";
 import { parseHeadlessLine, RESULT_STATUSES } from "./task-events.js";
 import type { TaskAccess } from "./task-policy.js";
-import { refuseToolCall, resolveWorkspace } from "./task-policy.js";
+import { ISOLATED_CHILD_ENV, refuseToolCall, resolveWorkspace } from "./task-policy.js";
 
 export interface CliModelChoice {
   id: string;
@@ -195,15 +195,18 @@ export async function runHeadlessTask(input: HeadlessTaskInput): Promise<TaskOut
   const workspace = await resolveWorkspace(input.workspace, input.allowedRoots);
   const command = input.command ?? "agy";
   const sourceEnv = input.env ?? process.env;
-  const env = cliEnv(sourceEnv, [
-    "GEMINI_HOME",
-    "AGY_ADC_AUTH",
-    "GOOGLE_CLOUD_PROJECT",
-    "GOOGLE_CLOUD_LOCATION",
-    "GOOGLE_CLOUD_QUOTA_PROJECT",
-    "GOOGLE_GEMINI_BASE_URL",
-    ...(sourceEnv.GEMINI_API_KEY ? ["GEMINI_API_KEY"] : []),
-  ]);
+  const env = {
+    ...cliEnv(sourceEnv, [
+      "GEMINI_HOME",
+      "AGY_ADC_AUTH",
+      "GOOGLE_CLOUD_PROJECT",
+      "GOOGLE_CLOUD_LOCATION",
+      "GOOGLE_CLOUD_QUOTA_PROJECT",
+      "GOOGLE_GEMINI_BASE_URL",
+      ...(sourceEnv.GEMINI_API_KEY ? ["GEMINI_API_KEY"] : []),
+    ]),
+    ...ISOLATED_CHILD_ENV,
+  };
 
   const args: string[] = [
     "-p",
