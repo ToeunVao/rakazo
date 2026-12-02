@@ -154,4 +154,42 @@ describe("VPS-native Antigravity service (Unix socket & loopback)", () => {
       await svc.stop();
     }
   });
+
+  it("preserves Unix socket 0660 permissions and connectivity across service stop and restart", async () => {
+    const root = makeTempDir("agy-restart-");
+    const home = join(root, "home");
+    const socketPath = join(root, "service.sock");
+    mkdirSync(join(home, ".gemini", "antigravity-acp"), { recursive: true });
+    writeFileSync(join(home, ".gemini", "antigravity-acp", "acp_token.json"), "{}");
+    const fakeAgy = makeFakeAgy(root, `console.log("1.5.22");`);
+
+    const makeSvc = () =>
+      createVpsAntigravityServer({
+        socketPath,
+        socketMode: 0o660,
+        authToken: "restart-secret",
+        allowedRoots: [root],
+        command: fakeAgy,
+        env: { ...process.env, HOME: home },
+      });
+
+    const first = makeSvc();
+    const s1 = await first.start();
+    expect(statSync(socketPath).mode & 0o777).toBe(0o660);
+    expect((await new VpsAntigravityClient(s1.endpoint, "restart-secret").health()).status).toBe(
+      "online",
+    );
+    await first.stop();
+
+    const second = makeSvc();
+    const s2 = await second.start();
+    try {
+      expect(statSync(socketPath).mode & 0o777).toBe(0o660);
+      expect((await new VpsAntigravityClient(s2.endpoint, "restart-secret").health()).status).toBe(
+        "online",
+      );
+    } finally {
+      await second.stop();
+    }
+  });
 });

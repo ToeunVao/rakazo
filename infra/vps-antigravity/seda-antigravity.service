@@ -8,6 +8,7 @@ Type=simple
 User=seda-antigravity
 Group=seda-antigravity
 WorkingDirectory=/opt/ai-team/antigravity
+UMask=0077
 
 Environment=NODE_ENV=production
 Environment=HOME=/opt/ai-team/antigravity/home
@@ -15,10 +16,14 @@ Environment=PATH=/opt/ai-team/antigravity/bin:/usr/local/bin:/usr/bin:/bin
 Environment=ANTIGRAVITY_VPS_SOCKET=/opt/ai-team/antigravity/run/socket/service.sock
 Environment=ANTIGRAVITY_MAX_CONCURRENT=2
 Environment=ANTIGRAVITY_CLI_BIN=/opt/ai-team/antigravity/bin/agy
-Environment=ANTIGRAVITY_TOKEN_FILE=/opt/ai-team/antigravity/run/secrets/service.token
 Environment=ANTIGRAVITY_WORKSPACES=/opt/ai-team/antigravity/workspaces/sedabuy,/opt/ai-team/antigravity/workspaces/rakazo
 
-ExecStart=/usr/bin/node /opt/ai-team/antigravity/app/scripts/antigravity-vps-service.mjs
+# Service token is owned by root:root (0600) and passed via systemd LoadCredential tmpfs,
+# read once at startup into a SHA-256 hash, and scrubbed from process.env before any child runs.
+LoadCredential=service_token:/opt/ai-team/antigravity/run/secrets/service.token
+
+# Installer substitutes @@NODE_BIN@@ with the exact verified Node.js 22+ executable path.
+ExecStart=@@NODE_BIN@@ /opt/ai-team/antigravity/app/seda-antigravity-service.mjs
 Restart=always
 RestartSec=5
 StandardOutput=append:/opt/ai-team/antigravity/logs/service.log
@@ -29,8 +34,20 @@ CPUQuota=150%
 MemoryMax=2G
 TasksMax=128
 
+# Kernel-enforced destination-level network isolation (cgroup eBPF; zero global firewall changes).
+# Blocks localhost, Docker bridge networks (172.16.0.0/12), RFC1918 LANs, CGNAT, and cloud metadata.
+# Unix domain socket (AF_UNIX) and public Google APIs remain reachable.
+IPAddressAllow=any
+IPAddressDeny=localhost
+IPAddressDeny=link-local
+IPAddressDeny=multicast
+IPAddressDeny=10.0.0.0/8
+IPAddressDeny=172.16.0.0/12
+IPAddressDeny=192.168.0.0/16
+IPAddressDeny=100.64.0.0/10
+IPAddressDeny=fc00::/7
+
 # Strict OS sandboxing: READ + WRITE isolation
-# Binaries (/opt/ai-team/antigravity/bin, /app) and secrets are read-only to seda-antigravity.
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
@@ -40,10 +57,10 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-ReadOnlyPaths=/opt/ai-team/antigravity/bin /opt/ai-team/antigravity/app /opt/ai-team/antigravity/run/secrets
+ReadOnlyPaths=/opt/ai-team/antigravity/bin /opt/ai-team/antigravity/app
 ReadWritePaths=/opt/ai-team/antigravity/home /opt/ai-team/antigravity/workspaces /opt/ai-team/antigravity/logs /opt/ai-team/antigravity/run/socket
-# Explicitly unreadable: root & rootless Docker sockets (/run/user/3004), Apache, aaPanel, Cloudflare, /root, /www, /var/www
-InaccessiblePaths=-/var/run/docker.sock -/run/user -/etc/apache2 -/etc/cloudflared -/www -/var/www -/root -/home
+# Explicitly unreadable: root & rootless Docker sockets (/run/user/3004), service token dir, Apache, aaPanel, Cloudflare, /root, /home
+InaccessiblePaths=-/opt/ai-team/antigravity/run/secrets -/var/run/docker.sock -/run/user -/etc/apache2 -/etc/cloudflared -/www -/var/www -/root -/home
 
 [Install]
 WantedBy=multi-user.target
