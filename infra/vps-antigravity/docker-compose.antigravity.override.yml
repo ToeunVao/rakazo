@@ -1,6 +1,6 @@
 # Docker Compose override snippet for Rootless Docker (/run/user/3004/docker.sock)
 # Connects ONLY Rakazo `api` and `worker` to the host's isolated `seda-antigravity` service
-# via a single restricted Unix domain socket (zero TCP ports, zero host networking, zero Docker socket).
+# via a restricted Unix domain socket and a read-only mounted token file (never exposed in `docker inspect` env).
 #
 # Usage (only after owner approval):
 #   DOCKER_HOST=unix:///run/user/3004/docker.sock docker compose -f compose.yml -f infra/vps-antigravity/docker-compose.antigravity.override.yml up -d api worker
@@ -10,14 +10,16 @@ services:
     environment:
       ENABLE_ANTIGRAVITY_PROVIDER: "${ENABLE_ANTIGRAVITY_PROVIDER:-false}"
       ANTIGRAVITY_VPS_ENDPOINT: "unix:///run/seda-antigravity/service.sock"
-      ANTIGRAVITY_SERVICE_TOKEN: "${ANTIGRAVITY_SERVICE_TOKEN:?set from /opt/ai-team/antigravity/run/secrets/service.token}"
+      ANTIGRAVITY_TOKEN_FILE: "/run/secrets/antigravity_service_token"
     volumes:
       - /opt/ai-team/antigravity/run/socket:/run/seda-antigravity
+      - /opt/ai-team/antigravity/run/secrets/service.token:/run/secrets/antigravity_service_token:ro
 
   worker:
     environment:
       ENABLE_ANTIGRAVITY_PROVIDER: "${ENABLE_ANTIGRAVITY_PROVIDER:-false}"
       ANTIGRAVITY_VPS_ENDPOINT: "unix:///run/seda-antigravity/service.sock"
-      ANTIGRAVITY_SERVICE_TOKEN: "${ANTIGRAVITY_SERVICE_TOKEN:?set from /opt/ai-team/antigravity/run/secrets/service.token}"
+      ANTIGRAVITY_TOKEN_FILE: "/run/secrets/antigravity_service_token"
     volumes:
       - /opt/ai-team/antigravity/run/socket:/run/seda-antigravity
+      - /opt/ai-team/antigravity/run/secrets/service.token:/run/secrets/antigravity_service_token:ro

@@ -54,11 +54,17 @@ chmod 750 "${INSTALL_ROOT}/workspaces" "${INSTALL_ROOT}/logs"
 # Dedicated socket directory (mounted into Rakazo API/worker containers — exposes ONLY service.sock)
 chown "${SERVICE_USER}:${SOCKET_GROUP}" "${INSTALL_ROOT}/run/socket"
 chmod 770 "${INSTALL_ROOT}/run/socket"
-if command -v setfacl >/dev/null 2>&1; then
-  # Grant the Rootless Docker UID read/execute on the socket dir (never on home/ or secrets/)
-  setfacl -m "u:${RAKAZO_DOCKER_UID}:rx" "${INSTALL_ROOT}" "${INSTALL_ROOT}/run"
-  setfacl -m "u:${RAKAZO_DOCKER_UID}:rwx" "${INSTALL_ROOT}/run/socket"
-  setfacl -d -m "u:${RAKAZO_DOCKER_UID}:rw" "${INSTALL_ROOT}/run/socket"
+
+# Compute the Rootless Docker host UID for container `USER node` (UID 1000 inside Rakazo api/worker).
+# In Rootless Docker, container UID 0 = host UID 3004, container UID 1000 = subuid_start + 999.
+DOCKER_USER_NAME=$(getent passwd "${RAKAZO_DOCKER_UID}" | cut -d: -f1 || true)
+SUBUID_START=""
+if [[ -n "${DOCKER_USER_NAME}" && -r /etc/subuid ]]; then
+  SUBUID_START=$(awk -F: -v u="${DOCKER_USER_NAME}" -v uid="${RAKAZO_DOCKER_UID}" '$1==u || $1==uid {print $2; exit}' /etc/subuid)
+fi
+CONTAINER_NODE_HOST_UID="${RAKAZO_CONTAINER_HOST_UID:-}"
+if [[ -z "${CONTAINER_NODE_HOST_UID}" && -n "${SUBUID_START}" ]]; then
+  CONTAINER_NODE_HOST_UID=$((SUBUID_START + 999))
 fi
 
 # 3. Generate local bearer token once (idempotent — preserves existing token on upgrade)
@@ -70,6 +76,19 @@ if [[ ! -f "${TOKEN_FILE}" ]]; then
   openssl rand -base64 32 > "${TOKEN_FILE}"
   chown root:"${SERVICE_USER}" "${TOKEN_FILE}"
   chmod 640 "${TOKEN_FILE}"
+fi
+
+if command -v setfacl >/dev/null 2>&1; then
+  for target_uid in "${RAKAZO_DOCKER_UID}" ${CONTAINER_NODE_HOST_UID:+${CONTAINER_NODE_HOST_UID}}; do
+    # Traverse-only on parent dirs; rw ONLY on run/socket; read-only ONLY on service.token (never home/)
+    setfacl -m "u:${target_uid}:x" "${INSTALL_ROOT}" "${INSTALL_ROOT}/run" "${INSTALL_ROOT}/run/secrets"
+    setfacl -m "u:${target_uid}:rwx" "${INSTALL_ROOT}/run/socket"
+    setfacl -d -m "u:${target_uid}:rw" "${INSTALL_ROOT}/run/socket"
+    setfacl -m "u:${target_uid}:r" "${TOKEN_FILE}"
+  done
+  echo "Applied Rootless Docker ACLs for host UID ${RAKAZO_DOCKER_UID}${CONTAINER_NODE_HOST_UID:+ and container node host UID ${CONTAINER_NODE_HOST_UID}}."
+else
+  echo "Warning: setfacl not installed. Install 'acl' package before mounting socket into Rootless Docker." >&2
 fi
 
 # 4. Install or upgrade official Antigravity Linux CLI into a staging dir as unprivileged user, then lock root-owned
