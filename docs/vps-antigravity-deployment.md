@@ -1,77 +1,109 @@
-# VPS-Native Google Antigravity Deployment Guide (24/7 Online)
+# VPS-Native Google Antigravity Deployment Guide (Rootless Docker + aaPanel + Apache)
 
-This architecture runs Google Antigravity **directly on your Linux VPS** under an isolated, unprivileged user (`seda-antigravity`) at `/opt/ai-team/antigravity`, bound strictly to loopback (`127.0.0.1:4195`) with **zero new public ports** and **zero dependency on Windows or Mac computers**.
+This architecture runs Google Antigravity **24/7 directly on your Linux VPS** under an isolated unprivileged user (`seda-antigravity`) at `/opt/ai-team/antigravity`.
 
----
+## Why Restricted Unix Domain Socket Beats `127.0.0.1:4195` for Rootless Docker
 
-## 1. Production Safety Guarantee
+In Rootless Docker (`/run/user/3004/docker.sock`), a container's `127.0.0.1` is isolated from host `127.0.0.1`. Binding the host service to a **restricted Unix domain socket** (`/opt/ai-team/antigravity/run/socket/service.sock`, mode `0660`) and bind-mounting **only** `/opt/ai-team/antigravity/run/socket:/run/seda-antigravity` into the Rakazo `api` and `worker` containers provides:
+- **Zero TCP ports opened** (not even on Docker bridge interfaces).
+- **Zero firewall / ufw / iptables changes** and **zero `network_mode: host`**.
+- **Zero production Docker socket access** and **zero changes to existing website networks**.
+- **Double authentication:** POSIX/ACL socket permissions (UID `3004` only) **plus** `Authorization: Bearer <token>` (`timingSafeEqual`) on every request.
 
-Nothing in this setup modifies or restarts:
-- Apache (`/etc/apache2` is explicitly marked `InaccessiblePaths` in systemd)
-- Docker (`/var/run/docker.sock` is explicitly marked `InaccessiblePaths`)
-- Existing hosted websites (Sedabuy, LuxuryWatchKH, WatchAU, Nails Express KY)
-- Existing Rakazo Team Computer, Cloudflare Access, Cloudflare Tunnel, or production databases
+## Runtime Read & Write Isolation
 
----
-
-## 2. VPS Commands (Annotated for Safety & Output Sharing)
-
-| Step | Command | Safe to Execute? | Output Safe to Share? |
-| --- | --- | --- | --- |
-| 1. Check arch & Node | `uname -m && node -v` | Yes (read-only) | Yes |
-| 2. Run installer | `sudo bash infra/vps-antigravity/install-vps-antigravity.sh` | Yes (creates only `seda-antigravity` & `/opt/ai-team/antigravity`) | Yes (does not print the generated token) |
-| 3. Authenticate Google account (Official Remote SSH OAuth) | `sudo -u seda-antigravity HOME=/opt/ai-team/antigravity/home /opt/ai-team/antigravity/bin/agy` | Yes (interactive OAuth as isolated user) | **NO** — do not share the authorization URL or one-time code |
-| 4. Verify CLI auth & models | `sudo -u seda-antigravity HOME=/opt/ai-team/antigravity/home /opt/ai-team/antigravity/bin/agy models` | Yes (read-only) | Yes (model slugs only) |
-| 5. Clone isolated workspaces | `sudo -u seda-antigravity git clone <repo-url> /opt/ai-team/antigravity/workspaces/rakazo` | Yes (separate clone, never live prod dir) | Yes (strip any PAT from URL) |
-| 6. Install systemd & logrotate | `sudo cp infra/vps-antigravity/seda-antigravity.service /etc/systemd/system/ && sudo cp infra/vps-antigravity/seda-antigravity.logrotate /etc/logrotate.d/seda-antigravity && sudo systemctl daemon-reload && sudo systemctl enable --now seda-antigravity.service` | Yes (starts isolated loopback service only) | Yes |
-| 7. Verify service health | `curl -sS -H "Authorization: Bearer $(sudo cat /opt/ai-team/antigravity/run/service.token)" http://127.0.0.1:4195/health` | Yes (loopback read-only) | Yes (JSON status only; never share `service.token`) |
-| 8. Verify persistence after restart | `sudo systemctl restart seda-antigravity.service && sleep 2 && sudo systemctl is-active seda-antigravity.service` | Yes (restarts only `seda-antigravity`) | Yes |
+`infra/vps-antigravity/seda-antigravity.service` enforces:
+- **Immutable binaries & config:** `/opt/ai-team/antigravity/bin`, `/opt/ai-team/antigravity/app`, and `/opt/ai-team/antigravity/run/secrets` are owned by `root:seda-antigravity` and mounted `ReadOnlyPaths=`. Coding agents cannot overwrite `agy`, the service code, or `service.token`.
+- **Unreadable host & production paths (`InaccessiblePaths=`):** `/var/run/docker.sock`, `/run/user` (blocking `/run/user/3004/docker.sock`), `/etc/apache2`, `/etc/cloudflared`, `/www` (aaPanel websites/configs), `/var/www`, `/root`, and `/home`.
+- **Out-of-model credential protection:** `task-policy.ts` blocks any file tool targeting paths outside `/opt/ai-team/antigravity/workspaces/*` (protecting `/opt/ai-team/antigravity/home/.gemini` and `service.token`), and `cliEnv` + `ISOLATED_CHILD_ENV` strip secrets and disable host SSH/git credential helpers.
 
 ---
 
-## 3. Official Remote SSH Google OAuth Flow (Step-by-Step)
+## Step-by-Step VPS Installation (Do Not Run Until Approved)
 
-1. SSH into your VPS and launch `agy` as the isolated runtime user:
-   ```bash
-   sudo -u seda-antigravity HOME=/opt/ai-team/antigravity/home /opt/ai-team/antigravity/bin/agy
-   ```
-2. `agy` detects the SSH session and prints an official Google authorization URL.
-3. Open that URL on your phone or laptop browser, sign in with your Google Antigravity account, and copy the verification code.
-4. Paste the verification code back into the VPS terminal and press Enter.
-5. Credentials persist under `/opt/ai-team/antigravity/home/.gemini/` (`chmod 700`, owned by `seda-antigravity`), surviving both `systemctl restart seda-antigravity` and full VPS reboots.
-6. Optional alternatives (not required for Google account sign-in): `GEMINI_API_KEY` or Google Cloud ADC (`AGY_ADC_AUTH=true`).
+### Step 1 — Read-Only VPS Compatibility Audit
+```bash
+uname -m && node -v && id 3004 && ls -ld /run/user/3004/docker.sock && df -h /opt && free -h && command -v setfacl
+```
+- **What it does:** Checks CPU architecture, Node.js 22+, Rootless Docker UID `3004` & socket, free disk/RAM, and `setfacl` availability.
+- **Safe to execute?** Yes (100% read-only).
+- **Output safe to share?** Yes.
+- **Changes production services?** No.
+- **Rollback:** None needed (read-only).
 
----
+### Step 2 — Install the Isolated Antigravity Service
+```bash
+sudo bash infra/vps-antigravity/install-vps-antigravity.sh
+sudo cp infra/vps-antigravity/seda-antigravity.service /etc/systemd/system/
+sudo cp infra/vps-antigravity/seda-antigravity.logrotate /etc/logrotate.d/seda-antigravity
+sudo systemctl daemon-reload && sudo systemctl enable --now seda-antigravity.service
+```
+- **What it does:** Creates unprivileged `seda-antigravity` user, `/opt/ai-team/antigravity` layout, `chmod 640` root-owned loopback token, UID `3004` ACL on `run/socket/` only, installs official `agy` unprivileged then locks it root-owned, and starts the hardened systemd unit. Preserves existing OAuth credentials on upgrades.
+- **Safe to execute?** Yes (touches only `/opt/ai-team/antigravity` and its own systemd/logrotate files).
+- **Output safe to share?** Yes (never prints `service.token`).
+- **Changes production services?** No (zero Apache, Docker, Cloudflare, DB, or hosted site changes).
+- **Rollback:** `sudo systemctl disable --now seda-antigravity.service && sudo rm -f /etc/systemd/system/seda-antigravity.service /etc/logrotate.d/seda-antigravity && sudo systemctl daemon-reload`.
 
-## 4. Resource Requirements
+### Step 3 — Authenticate Your Google Antigravity Account (Official Remote SSH OAuth)
+```bash
+sudo -u seda-antigravity HOME=/opt/ai-team/antigravity/home /opt/ai-team/antigravity/bin/agy
+```
+- **What it does:** Runs official `agy` SSH OAuth as `seda-antigravity`, printing a Google authorization URL to open on your phone/computer and prompting for the verification code. Persists credentials under `/opt/ai-team/antigravity/home/.gemini/` (`chmod 700`).
+- **Safe to execute?** Yes.
+- **Output safe to share?** **NO** — never share the authorization URL or one-time code.
+- **Changes production services?** No.
+- **Rollback:** Run `/logout` inside `agy` or `sudo rm -rf /opt/ai-team/antigravity/home/.gemini`.
 
-- **Minimum:** 2 vCPU, 2 GB free RAM, 2 GB free disk under `/opt/ai-team/antigravity`.
-- **Enforced systemd caps:** `CPUQuota=150%`, `MemoryMax=2G`, `TasksMax=128`, `ANTIGRAVITY_MAX_CONCURRENT=2` (adjustable per deployment).
+### Step 4 — Verify Real Available Models & Service Health Over Unix Socket
+```bash
+TOKEN=$(sudo cat /opt/ai-team/antigravity/run/secrets/service.token)
+curl --unix-socket /opt/ai-team/antigravity/run/socket/service.sock -H "Authorization: Bearer ${TOKEN}" http://localhost/health
+curl --unix-socket /opt/ai-team/antigravity/run/socket/service.sock -H "Authorization: Bearer ${TOKEN}" http://localhost/models
+```
+- **What it does:** Verifies authenticated Unix socket connectivity, real CLI version, `"authenticated": true`, and real dynamically discovered models.
+- **Safe to execute?** Yes (read-only).
+- **Output safe to share?** Yes (JSON response only; never echo `${TOKEN}`).
+- **Changes production services?** No.
+- **Rollback:** None needed.
 
----
+### Step 5 — Test Real Antigravity Execution in a Disposable Workspace
+```bash
+sudo -u seda-antigravity mkdir -p /opt/ai-team/antigravity/workspaces/rakazo
+curl --unix-socket /opt/ai-team/antigravity/run/socket/service.sock \
+  -H "Authorization: Bearer ${TOKEN}" -H "Content-Type: application/json" \
+  -d '{"taskId":"smoke-1","prompt":"Reply with ok","workspace":"/opt/ai-team/antigravity/workspaces/rakazo","access":"read-only"}' \
+  http://localhost/tasks
+```
+- **What it does:** Runs one real read-only Antigravity task in `/opt/ai-team/antigravity/workspaces/rakazo` and streams NDJSON output.
+- **Safe to execute?** Yes (read-only inside isolated workspace).
+- **Output safe to share?** Yes.
+- **Changes production services?** No.
+- **Rollback:** None needed.
 
-## 5. Live Verification Checklist (Run After Owner OAuth)
+### Step 6 — Connect Rakazo API and Worker Containers (Rootless Docker)
+```bash
+export ANTIGRAVITY_SERVICE_TOKEN="$(sudo cat /opt/ai-team/antigravity/run/secrets/service.token)"
+DOCKER_HOST=unix:///run/user/3004/docker.sock docker compose \
+  -f compose.yml -f infra/vps-antigravity/docker-compose.antigravity.override.yml \
+  up -d api worker
+```
+- **What it does:** Mounts **only** `/opt/ai-team/antigravity/run/socket:/run/seda-antigravity` into `api` and `worker` with `ENABLE_ANTIGRAVITY_PROVIDER=false` (still off by default) and passes `ANTIGRAVITY_SERVICE_TOKEN`.
+- **Safe to execute?** Yes, during a planned restart of `api` and `worker`.
+- **Output safe to share?** Yes (never share `ANTIGRAVITY_SERVICE_TOKEN`).
+- **Changes production services?** Recreates **only** Rakazo `api` and `worker` containers (does NOT touch PostgreSQL, Apache, Cloudflare, Team Computer, or other hosted websites).
+- **Rollback:** Re-run `docker compose -f compose.yml up -d api worker` without the override file.
 
-- [ ] Real Google authentication succeeds (`GET /health` returns `"status": "online"`, `"authenticated": true`).
-- [ ] `GET /models` returns `"auto"` plus real officially discovered Antigravity models.
-- [ ] Real Antigravity response streams into Rakazo chat over loopback NDJSON.
-- [ ] File editing succeeds inside disposable `/opt/ai-team/antigravity/workspaces/rakazo` and is rejected (`HTTP 403`) outside allowed workspaces.
-- [ ] Approved test command (`pnpm test`) executes; `git push`, `sudo`, and shell chaining are blocked (`REFUSED`).
-- [ ] `POST /tasks/:taskId/cancel` cancels an active task and terminates its process group.
-- [ ] Two bots run concurrently up to `ANTIGRAVITY_MAX_CONCURRENT=2`; a 3rd receives `HTTP 429`.
-- [ ] `systemctl restart seda-antigravity.service` preserves Google authentication and recovers cleanly.
+### Step 7 — Enable the Google Antigravity Provider
+Set `ENABLE_ANTIGRAVITY_PROVIDER=true` in the Rakazo compose environment and re-run Step 6 (`up -d api worker`).
+- **What it does:** Exposes **Google Antigravity** (`Auto` + discovered models) in Settings → Model Providers and in the bot model selector.
+- **Safe to execute?** Yes.
+- **Output safe to share?** Yes.
+- **Changes production services?** Restarts Rakazo `api` and `worker` only.
+- **Rollback:** Set `ENABLE_ANTIGRAVITY_PROVIDER=false` and re-run `up -d api worker`.
 
----
-
-## 6. Deployment & Rollback
-
-### Enable in SEDA AI / Rakazo
-Set `ENABLE_ANTIGRAVITY_PROVIDER=true` in Rakazo's environment (disabled by default) and point it to `http://127.0.0.1:4195` with the token from `/opt/ai-team/antigravity/run/service.token`.
-
-### Rollback (Zero Impact on Production Sites)
-1. Set `ENABLE_ANTIGRAVITY_PROVIDER=false` (or unset it) in Rakazo.
-2. Stop and disable the isolated service:
-   ```bash
-   sudo systemctl disable --now seda-antigravity.service
-   ```
-3. Optionally remove `/etc/systemd/system/seda-antigravity.service`, `/etc/logrotate.d/seda-antigravity`, and `/opt/ai-team/antigravity`.
+### Step 8 — Create and Test an Antigravity-Powered Bot
+In SEDA AI (`https://ai.sedabuy.com`), open **Settings → Model Providers → Google Antigravity**, click **Test connection**, then assign a test bot to **Provider: Google Antigravity**, **Execution location: VPS**, **Model: Auto**, **Workspace: `/opt/ai-team/antigravity/workspaces/rakazo`**, **Permissions: Read only**, and send a test prompt.
+- **Safe to execute?** Yes.
+- **Output safe to share?** Yes.
+- **Changes production services?** No.
+- **Rollback:** Switch the bot back to another provider or disable `ENABLE_ANTIGRAVITY_PROVIDER`.

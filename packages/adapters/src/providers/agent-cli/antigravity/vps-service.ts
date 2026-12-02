@@ -1,6 +1,7 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { chmodSync, unlinkSync } from "node:fs";
 import type { IncomingMessage, Server, ServerResponse } from "node:http";
-import { createServer } from "node:http";
+import { createServer, request as httpRequest } from "node:http";
 import type { AddressInfo } from "node:net";
 import { ClientError } from "@rakazo/core";
 import { probeCliStatus, runHeadlessTask } from "./headless-cli.js";
@@ -11,6 +12,11 @@ import { resolveWorkspace } from "./task-policy.js";
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "::1", "localhost"]);
 
 export interface VpsServiceOptions {
+  /** Preferred for Rootless Docker: restricted Unix domain socket (zero TCP ports). */
+  socketPath?: string;
+  /** Mode applied to `socketPath` after bind (default 0o660). */
+  socketMode?: number;
+  /** Optional loopback-only TCP host (used only when `socketPath` is omitted). */
   host?: string;
   port?: number;
   authToken: string;
@@ -22,6 +28,7 @@ export interface VpsServiceOptions {
 
 export interface VpsHealthResponse {
   status: "online" | "auth_required" | "offline";
+  transport: "unix" | "loopback";
   installed: boolean;
   authenticated: boolean;
   authMethod: "cli-session" | "api-key" | "adc" | "none";
@@ -74,22 +81,30 @@ function sendJson(res: ServerResponse, status: number, payload: unknown): void {
   res.end(JSON.stringify(payload));
 }
 
+function removeStaleSocket(socketPath: string): void {
+  try {
+    unlinkSync(socketPath);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
 /**
- * Isolated loopback-only VPS execution service for Google Antigravity.
- * Runs under an unprivileged service user (`seda-antigravity`), NEVER binds to a public interface,
- * authenticates callers via a local `chmod 600` bearer token, enforces workspace isolation and
- * concurrency limits, streams NDJSON task events, and supports live task cancellation.
+ * Isolated VPS execution service for Google Antigravity.
+ * Supports restricted Unix domain sockets (preferred for Rootless Docker — zero TCP ports, zero
+ * firewall changes, zero host networking) or loopback-only TCP (`127.0.0.1`), NEVER public binds.
  */
 export function createVpsAntigravityServer(options: VpsServiceOptions): {
   server: Server;
-  start: () => Promise<{ host: string; port: number; url: string }>;
+  start: () => Promise<{ transport: "unix" | "loopback"; endpoint: string; port?: number }>;
   stop: () => Promise<void>;
 } {
+  const transport: "unix" | "loopback" = options.socketPath ? "unix" : "loopback";
   const host = options.host ?? "127.0.0.1";
-  if (!LOOPBACK_HOSTS.has(host)) {
+  if (transport === "loopback" && !LOOPBACK_HOSTS.has(host)) {
     throw new ClientError(
       "FORBIDDEN",
-      `VPS Antigravity service must bind to loopback only (refused ${host}).`,
+      `VPS Antigravity service must bind to loopback or Unix socket only (refused ${host}).`,
       "non_loopback_bind_refused",
     );
   }
@@ -108,12 +123,13 @@ export function createVpsAntigravityServer(options: VpsServiceOptions): {
       return;
     }
 
-    const url = new URL(req.url ?? "/", `http://${host}`);
+    const url = new URL(req.url ?? "/", "http://localhost");
 
     if (req.method === "GET" && url.pathname === "/health") {
       const probe = await probeCliStatus({ command: options.command, env: options.env });
       const body: VpsHealthResponse = {
         status: !probe.installed ? "offline" : probe.authenticated ? "online" : "auth_required",
+        transport,
         installed: probe.installed,
         authenticated: probe.authenticated,
         authMethod: probe.authMethod,
@@ -220,96 +236,161 @@ export function createVpsAntigravityServer(options: VpsServiceOptions): {
     start: () =>
       new Promise((resolveStart, rejectStart) => {
         server.once("error", rejectStart);
+        if (options.socketPath) {
+          removeStaleSocket(options.socketPath);
+          server.listen(options.socketPath, () => {
+            server.off("error", rejectStart);
+            chmodSync(options.socketPath!, options.socketMode ?? 0o660);
+            resolveStart({ transport: "unix", endpoint: `unix://${options.socketPath}` });
+          });
+          return;
+        }
         server.listen(options.port ?? 4195, host, () => {
           server.off("error", rejectStart);
           const addr = server.address() as AddressInfo;
-          resolveStart({ host, port: addr.port, url: `http://${host}:${addr.port}` });
+          resolveStart({
+            transport: "loopback",
+            endpoint: `http://${host}:${addr.port}`,
+            port: addr.port,
+          });
         });
       }),
     stop: () =>
       new Promise((resolveStop) => {
         for (const controller of activeControllers.values()) controller.abort();
-        server.close(() => resolveStop());
+        server.close(() => {
+          if (options.socketPath) removeStaleSocket(options.socketPath);
+          resolveStop();
+        });
       }),
   };
 }
 
 /**
- * Loopback HTTP client used by Rakazo API/worker to communicate with the isolated
- * `seda-antigravity` VPS systemd service.
+ * Authenticated HTTP client used by Rakazo API and worker containers to reach the host
+ * `seda-antigravity` service over either a mounted Unix domain socket (`unix:///run/seda-antigravity/service.sock`)
+ * or loopback TCP (`http://127.0.0.1:4195`). Never connects to non-loopback network hosts.
  */
 export class VpsAntigravityClient {
-  private readonly fetchImpl: typeof fetch;
+  private readonly socketPath?: string;
+  private readonly loopbackUrl?: URL;
 
   constructor(
-    private readonly baseUrl: string,
+    endpoint: string,
     private readonly authToken: string,
-    fetchImpl: typeof fetch = fetch,
   ) {
-    const parsed = new URL(baseUrl);
-    if (!LOOPBACK_HOSTS.has(parsed.hostname)) {
-      throw new ClientError(
-        "FORBIDDEN",
-        `VPS Antigravity client only connects to loopback hosts (refused ${parsed.hostname}).`,
-      );
+    if (endpoint.startsWith("unix://")) {
+      this.socketPath = endpoint.slice("unix://".length);
+      if (!this.socketPath) {
+        throw new ClientError("BAD_REQUEST", "Unix socket endpoint cannot be empty.");
+      }
+    } else {
+      const parsed = new URL(endpoint);
+      if (!LOOPBACK_HOSTS.has(parsed.hostname)) {
+        throw new ClientError(
+          "FORBIDDEN",
+          `VPS Antigravity client only connects to Unix sockets or loopback hosts (refused ${parsed.hostname}).`,
+        );
+      }
+      this.loopbackUrl = parsed;
     }
-    this.fetchImpl = fetchImpl;
   }
 
-  private headers(): Record<string, string> {
-    return {
-      authorization: `Bearer ${this.authToken}`,
-      "content-type": "application/json",
-    };
+  private request(
+    method: "GET" | "POST",
+    path: string,
+    body?: unknown,
+    onLine?: (line: string) => void,
+  ): Promise<{ status: number; text: string }> {
+    return new Promise((resolveReq, rejectReq) => {
+      const payload = body !== undefined ? JSON.stringify(body) : undefined;
+      const req = httpRequest(
+        this.socketPath
+          ? {
+              socketPath: this.socketPath,
+              path,
+              method,
+              headers: {
+                authorization: `Bearer ${this.authToken}`,
+                "content-type": "application/json",
+                ...(payload ? { "content-length": Buffer.byteLength(payload) } : {}),
+              },
+            }
+          : {
+              hostname: this.loopbackUrl!.hostname,
+              port: this.loopbackUrl!.port,
+              path,
+              method,
+              headers: {
+                authorization: `Bearer ${this.authToken}`,
+                "content-type": "application/json",
+                ...(payload ? { "content-length": Buffer.byteLength(payload) } : {}),
+              },
+            },
+        (res) => {
+          let all = "";
+          let pending = "";
+          res.setEncoding("utf8");
+          res.on("data", (chunk: string) => {
+            all += chunk;
+            if (onLine) {
+              pending += chunk;
+              let idx = pending.indexOf("\n");
+              while (idx !== -1) {
+                const line = pending.slice(0, idx).trim();
+                pending = pending.slice(idx + 1);
+                if (line) onLine(line);
+                idx = pending.indexOf("\n");
+              }
+            }
+          });
+          res.on("end", () => {
+            if (onLine && pending.trim()) onLine(pending.trim());
+            resolveReq({ status: res.statusCode ?? 0, text: all });
+          });
+        },
+      );
+      req.on("error", rejectReq);
+      if (payload) req.write(payload);
+      req.end();
+    });
   }
 
   async health(): Promise<VpsHealthResponse> {
-    const res = await this.fetchImpl(new URL("/health", this.baseUrl), {
-      headers: this.headers(),
-    });
-    if (!res.ok) throw new Error(`VPS health check failed (HTTP ${res.status}).`);
-    return (await res.json()) as VpsHealthResponse;
+    const res = await this.request("GET", "/health");
+    if (res.status !== 200) throw new Error(`VPS health check failed (HTTP ${res.status}).`);
+    return JSON.parse(res.text) as VpsHealthResponse;
   }
 
   async listModels(): Promise<{ id: string; label: string }[]> {
-    const res = await this.fetchImpl(new URL("/models", this.baseUrl), {
-      headers: this.headers(),
-    });
-    if (!res.ok) throw new Error(`VPS model discovery failed (HTTP ${res.status}).`);
-    const body = (await res.json()) as { models: { id: string; label: string }[] };
-    return body.models;
+    const res = await this.request("GET", "/models");
+    if (res.status !== 200) throw new Error(`VPS model discovery failed (HTTP ${res.status}).`);
+    return (JSON.parse(res.text) as { models: { id: string; label: string }[] }).models;
   }
 
   async cancelTask(taskId: string): Promise<boolean> {
-    const res = await this.fetchImpl(
-      new URL(`/tasks/${encodeURIComponent(taskId)}/cancel`, this.baseUrl),
-      { method: "POST", headers: this.headers() },
-    );
-    return res.ok;
+    const res = await this.request("POST", `/tasks/${encodeURIComponent(taskId)}/cancel`);
+    return res.status === 200;
   }
 
   async runTask(
     task: VpsTaskRequest,
     onUpdate?: (update: TaskUpdate) => void,
   ): Promise<TaskOutcome> {
-    const res = await this.fetchImpl(new URL("/tasks", this.baseUrl), {
-      method: "POST",
-      headers: this.headers(),
-      body: JSON.stringify(task),
-    });
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(`VPS task rejected (HTTP ${res.status}): ${text}`);
-    }
-    const text = await res.text();
     let finalOutcome: TaskOutcome | undefined;
-    for (const line of text.split(/\r?\n/)) {
-      if (!line.trim()) continue;
-      const frame = JSON.parse(line) as
-        | { kind: "update"; update: TaskUpdate }
-        | { kind: "outcome"; outcome: TaskOutcome };
-      if (frame.kind === "update") onUpdate?.(frame.update);
-      else if (frame.kind === "outcome") finalOutcome = frame.outcome;
+    const res = await this.request("POST", "/tasks", task, (line) => {
+      try {
+        const frame = JSON.parse(line) as
+          | { kind: "update"; update: TaskUpdate }
+          | { kind: "outcome"; outcome: TaskOutcome };
+        if (frame.kind === "update") onUpdate?.(frame.update);
+        else if (frame.kind === "outcome") finalOutcome = frame.outcome;
+      } catch {
+        // Ignore non-JSON error bodies; status check below throws.
+      }
+    });
+    if (res.status !== 200) {
+      throw new Error(`VPS task rejected (HTTP ${res.status}): ${res.text}`);
     }
     if (!finalOutcome) throw new Error("VPS task stream ended without a terminal outcome.");
     return finalOutcome;

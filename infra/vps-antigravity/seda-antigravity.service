@@ -12,11 +12,10 @@ WorkingDirectory=/opt/ai-team/antigravity
 Environment=NODE_ENV=production
 Environment=HOME=/opt/ai-team/antigravity/home
 Environment=PATH=/opt/ai-team/antigravity/bin:/usr/local/bin:/usr/bin:/bin
-Environment=ANTIGRAVITY_VPS_HOST=127.0.0.1
-Environment=ANTIGRAVITY_VPS_PORT=4195
+Environment=ANTIGRAVITY_VPS_SOCKET=/opt/ai-team/antigravity/run/socket/service.sock
 Environment=ANTIGRAVITY_MAX_CONCURRENT=2
 Environment=ANTIGRAVITY_CLI_BIN=/opt/ai-team/antigravity/bin/agy
-Environment=ANTIGRAVITY_TOKEN_FILE=/opt/ai-team/antigravity/run/service.token
+Environment=ANTIGRAVITY_TOKEN_FILE=/opt/ai-team/antigravity/run/secrets/service.token
 Environment=ANTIGRAVITY_WORKSPACES=/opt/ai-team/antigravity/workspaces/sedabuy,/opt/ai-team/antigravity/workspaces/rakazo
 
 ExecStart=/usr/bin/node /opt/ai-team/antigravity/app/scripts/antigravity-vps-service.mjs
@@ -25,12 +24,13 @@ RestartSec=5
 StandardOutput=append:/opt/ai-team/antigravity/logs/service.log
 StandardError=append:/opt/ai-team/antigravity/logs/service.log
 
-# Resource limits (prevent runaway agents from starving production websites)
+# Resource limits (protect production websites from runaway agent processes)
 CPUQuota=150%
 MemoryMax=2G
 TasksMax=128
 
-# Strict OS sandboxing (blocks Apache, Docker socket, /root, and other hosted sites)
+# Strict OS sandboxing: READ + WRITE isolation
+# Binaries (/opt/ai-team/antigravity/bin, /app) and secrets are read-only to seda-antigravity.
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=strict
@@ -40,8 +40,10 @@ ProtectKernelModules=yes
 ProtectControlGroups=yes
 RestrictSUIDSGID=yes
 RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
-ReadWritePaths=/opt/ai-team/antigravity
-InaccessiblePaths=/var/run/docker.sock /etc/apache2 /root
+ReadOnlyPaths=/opt/ai-team/antigravity/bin /opt/ai-team/antigravity/app /opt/ai-team/antigravity/run/secrets
+ReadWritePaths=/opt/ai-team/antigravity/home /opt/ai-team/antigravity/workspaces /opt/ai-team/antigravity/logs /opt/ai-team/antigravity/run/socket
+# Explicitly unreadable: root & rootless Docker sockets (/run/user/3004), Apache, aaPanel, Cloudflare, /root, /www, /var/www
+InaccessiblePaths=-/var/run/docker.sock -/run/user -/etc/apache2 -/etc/cloudflared -/www -/var/www -/root -/home
 
 [Install]
 WantedBy=multi-user.target
