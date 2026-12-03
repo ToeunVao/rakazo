@@ -37,12 +37,14 @@ public final class RakazoFoldRegionsModule: Module {
   }
 
   @MainActor private func regions() -> [CGRect] {
-    if #available(iOS 27.1, *) {
-      // Query the key window so frames are already in window coordinates.
-      guard let window = appContext?.utilities?.currentViewController()?.view.window,
-            window.isKeyWindow else { return [] }
-      return window.reservedRegions(kind: .division).filter(\.isActive).map(\.frame)
-    }
+    #if compiler(>=6.4)
+      if #available(iOS 27.1, *) {
+        // Query the key window so frames are already in window coordinates.
+        guard let window = appContext?.utilities?.currentViewController()?.view.window,
+              window.isKeyWindow else { return [] }
+        return window.reservedRegions(kind: .division).filter(\.isActive).map(\.frame)
+      }
+    #endif
     return []
   }
 
@@ -55,27 +57,29 @@ public final class RakazoFoldRegionsModule: Module {
     stop()
     previous = regions()
     sendEvent("onChange", ["regions": payload(previous)])
-    if #available(iOS 27.1, *) {
-      let observer = FoldObserver()
-      observer.onFrame = { [weak self] in
-        guard let self else { return }
-        let next = self.regions()
-        guard next != self.previous else { return }
-        self.previous = next
-        self.sendEvent("onChange", ["regions": self.payload(next)])
+    #if compiler(>=6.4)
+      if #available(iOS 27.1, *) {
+        let observer = FoldObserver()
+        observer.onFrame = { [weak self] in
+          guard let self else { return }
+          let next = self.regions()
+          guard next != self.previous else { return }
+          self.previous = next
+          self.sendEvent("onChange", ["regions": self.payload(next)])
+        }
+        let link = CADisplayLink(target: observer, selector: #selector(FoldObserver.frame))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 4, maximum: 15, preferred: 10)
+        link.isPaused = UIApplication.shared.applicationState != .active
+        observer.displayLink = link
+        NotificationCenter.default.addObserver(observer, selector: #selector(FoldObserver.resume),
+                                               name: UIApplication.didBecomeActiveNotification, object: nil)
+        NotificationCenter.default.addObserver(observer, selector: #selector(FoldObserver.pause),
+                                               name: UIApplication.willResignActiveNotification, object: nil)
+        link.add(to: .main, forMode: .common)
+        self.observer = observer
+        displayLink = link
       }
-      let link = CADisplayLink(target: observer, selector: #selector(FoldObserver.frame))
-      link.preferredFrameRateRange = CAFrameRateRange(minimum: 4, maximum: 15, preferred: 10)
-      link.isPaused = UIApplication.shared.applicationState != .active
-      observer.displayLink = link
-      NotificationCenter.default.addObserver(observer, selector: #selector(FoldObserver.resume),
-                                             name: UIApplication.didBecomeActiveNotification, object: nil)
-      NotificationCenter.default.addObserver(observer, selector: #selector(FoldObserver.pause),
-                                             name: UIApplication.willResignActiveNotification, object: nil)
-      link.add(to: .main, forMode: .common)
-      self.observer = observer
-      displayLink = link
-    }
+    #endif
   }
 
   @MainActor private func stop() {

@@ -5,31 +5,35 @@ import UIKit
 public final class RakazoSheetLayoutSubscriber: ExpoAppDelegateSubscriber {
   @MainActor
   public func subscriberDidRegister() {
-    if #available(iOS 27.1, *) {
-      Self.configureReactNativeSheets()
-    }
+    #if compiler(>=6.4)
+      if #available(iOS 27.1, *) {
+        Self.configureReactNativeSheets()
+      }
+    #endif
   }
 
-  @available(iOS 27.1, *)
-  @MainActor
-  private static func configureReactNativeSheets() {
-    // React Native Core ships precompiled. Add the preference on its modal
-    // controller only, and defer to React Native if it adds its own override.
-    let selector = #selector(getter: UIViewController.preferredVerticalBarBehavior)
-    guard let controller = NSClassFromString("RCTFabricModalHostViewController") as? UIViewController.Type,
-      let method = class_getInstanceMethod(controller, selector) else { return }
+  #if compiler(>=6.4)
+    @available(iOS 27.1, *)
+    @MainActor
+    private static func configureReactNativeSheets() {
+      // React Native Core ships precompiled. Add the preference on its modal
+      // controller only, and defer to React Native if it adds its own override.
+      let selector = #selector(getter: UIViewController.preferredVerticalBarBehavior)
+      guard let controller = NSClassFromString("RCTFabricModalHostViewController") as? UIViewController.Type,
+        let method = class_getInstanceMethod(controller, selector) else { return }
 
-    let preference: @convention(block) (UIViewController) -> Int = { modal in
-      switch modal.modalPresentationStyle {
-      case .pageSheet, .formSheet:
-        return UIVerticalBarBehavior.disabled.rawValue
-      default:
-        return UIVerticalBarBehavior.automatic.rawValue
+      let preference: @convention(block) (UIViewController) -> Int = { modal in
+        switch modal.modalPresentationStyle {
+        case .pageSheet, .formSheet:
+          return UIVerticalBarBehavior.disabled.rawValue
+        default:
+          return UIVerticalBarBehavior.automatic.rawValue
+        }
+      }
+      let implementation = imp_implementationWithBlock(preference)
+      if !class_addMethod(controller, selector, implementation, method_getTypeEncoding(method)) {
+        imp_removeBlock(implementation)
       }
     }
-    let implementation = imp_implementationWithBlock(preference)
-    if !class_addMethod(controller, selector, implementation, method_getTypeEncoding(method)) {
-      imp_removeBlock(implementation)
-    }
-  }
+  #endif
 }
