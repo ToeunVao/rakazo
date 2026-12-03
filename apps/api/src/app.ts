@@ -765,7 +765,7 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   });
   app.use("*", sendRenewedCookies);
   // Session and account replies must never be stored by a client or an HTTP cache.
-  for (const path of ["/api/auth/*", "/rpc/*"]) {
+  for (const path of ["/api/auth/*", "/auth/mobile-access-handoff", "/rpc/*"]) {
     app.use(path, async (c, next) => {
       await next();
       c.header("cache-control", "no-store");

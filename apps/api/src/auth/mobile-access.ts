@@ -1,5 +1,6 @@
 import type { JsonWebKey } from "node:crypto";
 import { createHash, createPublicKey, randomBytes, timingSafeEqual, verify } from "node:crypto";
+import { openAesGcm, sealAesGcm } from "@rakazo/core/node/aes-gcm";
 import type { PrismaClient } from "@rakazo/db";
 import { runAsSystem } from "@rakazo/db";
 import type { Hono } from "hono";
@@ -48,6 +49,12 @@ function sha256Base64Url(value: string): string {
 
 function sha256Hex(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex");
+}
+
+// The client holds the random code. The database stores its lookup hash, which cannot
+// derive the separate encryption key.
+function codeEncryptionKey(code: string): Buffer {
+  return createHash("sha256").update("rakazo:mobile-access:encryption:").update(code).digest();
 }
 
 function normalizeTeamIssuer(teamDomain: string | undefined): string | null {
@@ -138,7 +145,8 @@ export function mountMobileAccessRoutes(app: Hono, options: MobileAccessOptions 
     }
   }
 
-  async function saveCode(codeHash: string, entry: PendingMobileAccessCode, currentMs: number) {
+  async function saveCode(code: string, entry: PendingMobileAccessCode, currentMs: number) {
+    const codeHash = sha256Hex(code);
     if (options.prisma) {
       const id = `${VERIFICATION_IDENTIFIER}:${codeHash}`;
       await runAsSystem("mobile access pkce save", async () => {
@@ -149,7 +157,11 @@ export function mountMobileAccessRoutes(app: Hono, options: MobileAccessOptions 
           data: {
             id,
             identifier: VERIFICATION_IDENTIFIER,
-            value: JSON.stringify(entry),
+            value: sealAesGcm(
+              Buffer.from(JSON.stringify(entry)),
+              codeEncryptionKey(code),
+              Buffer.from(id),
+            ).toString("base64url"),
             expiresAt: new Date(entry.expiresAtMs),
           },
         });
@@ -160,7 +172,8 @@ export function mountMobileAccessRoutes(app: Hono, options: MobileAccessOptions 
     pendingCodes.set(codeHash, entry);
   }
 
-  async function consumeCode(codeHash: string): Promise<PendingMobileAccessCode | null> {
+  async function consumeCode(code: string): Promise<PendingMobileAccessCode | null> {
+    const codeHash = sha256Hex(code);
     if (options.prisma) {
       const id = `${VERIFICATION_IDENTIFIER}:${codeHash}`;
       const rows = await runAsSystem(
@@ -175,7 +188,14 @@ export function mountMobileAccessRoutes(app: Hono, options: MobileAccessOptions 
       const row = rows[0];
       if (!row) return null;
       try {
-        return JSON.parse(row.value) as PendingMobileAccessCode;
+        const plaintext = openAesGcm(
+          Buffer.from(row.value, "base64url"),
+          codeEncryptionKey(code),
+          Buffer.from(id),
+        );
+        return plaintext
+          ? (JSON.parse(plaintext.toString("utf8")) as PendingMobileAccessCode)
+          : null;
       } catch {
         return null;
       }
@@ -319,7 +339,7 @@ export function mountMobileAccessRoutes(app: Hono, options: MobileAccessOptions 
 
     const code = randomBytes(32).toString("base64url");
     await saveCode(
-      sha256Hex(code),
+      code,
       {
         codeChallenge,
         redirectUri,
@@ -356,7 +376,14 @@ export function mountMobileAccessRoutes(app: Hono, options: MobileAccessOptions 
 
     let body: { code?: unknown; code_verifier?: unknown; redirect_uri?: unknown };
     try {
-      body = (await c.req.json()) as typeof body;
+      const parsed: unknown = await c.req.json();
+      if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return c.json(
+          { error: "Invalid JSON body" },
+          { status: 400, headers: { "cache-control": "no-store" } },
+        );
+      }
+      body = parsed;
     } catch {
       return c.json(
         { error: "Invalid JSON body" },
@@ -380,9 +407,14 @@ export function mountMobileAccessRoutes(app: Hono, options: MobileAccessOptions 
       );
     }
 
-    const stored = await consumeCode(sha256Hex(code));
+    const stored = await consumeCode(code);
     const currentMs = now();
-    if (!stored || stored.expiresAtMs <= currentMs || stored.redirectUri !== redirectUri) {
+    if (
+      !stored ||
+      stored.expiresAtMs <= currentMs ||
+      stored.cfJwtExpiresAtMs <= currentMs ||
+      stored.redirectUri !== redirectUri
+    ) {
       return c.json(
         { error: "Invalid or expired authorization code" },
         { status: 401, headers: { "cache-control": "no-store" } },

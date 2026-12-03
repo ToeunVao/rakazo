@@ -2,7 +2,7 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { createDb } from "@rakazo/db";
+import { createDb, runAsSystem } from "@rakazo/db";
 import { Hono } from "hono";
 import { describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
@@ -10,8 +10,8 @@ import { mountMobileAccessRoutes } from "./mobile-access.js";
 
 const databaseUrl = process.env.VERIFY_DATABASE === "1" ? process.env.DATABASE_URL : undefined;
 const REDIRECT_URI = "sedaai://access-callback";
-const TEAM_ISSUER = "https://toeun.cloudflareaccess.com";
-const AUD = "6e207680155cb458558d5e90d7811eebf9c2b20e53aa2ca229fcfd69a7d0d83d";
+const TEAM_ISSUER = "https://example.cloudflareaccess.com";
+const AUD = "fixture-audience";
 
 function makeRsaFixture() {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -151,6 +151,33 @@ describe.skipIf(!databaseUrl)("mobile-access and dual-mode auth (Postgres)", () 
       });
       expect(botsRes.status).toBe(200);
 
+      const authHeaders = {
+        "content-type": "application/json",
+        origin: "sedaai://",
+        authorization: `Bearer ${bearer}`,
+      };
+      const created = await handles.app.request("/rpc/bots/create", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({
+          json: {
+            name: "Synthetic bot",
+            title: "",
+            description: "",
+            instructions: "",
+            notifyOnFinish: false,
+          },
+        }),
+      });
+      expect(created.status).toBe(200);
+      const { json: bot } = (await created.json()) as { json: { id: string } };
+      const thread = await handles.app.request("/rpc/threads/get", {
+        method: "POST",
+        headers: authHeaders,
+        body: JSON.stringify({ json: { botId: bot.id } }),
+      });
+      expect(thread.status).toBe(200);
+
       // Sign-out invalidates the bearer session
       const signOutRes = await handles.app.request("/api/auth/sign-out", {
         method: "POST",
@@ -192,14 +219,14 @@ describe.skipIf(!databaseUrl)("mobile-access and dual-mode auth (Postgres)", () 
     const instanceB = new Hono();
     mountMobileAccessRoutes(instanceA, {
       prisma: db.prisma,
-      cfAccessTeamDomain: "toeun",
+      cfAccessTeamDomain: "example",
       cfAccessAud: AUD,
       fetchImpl,
       now: () => currentMs,
     });
     mountMobileAccessRoutes(instanceB, {
       prisma: db.prisma,
-      cfAccessTeamDomain: "toeun",
+      cfAccessTeamDomain: "example",
       cfAccessAud: AUD,
       fetchImpl,
       now: () => currentMs,
@@ -217,7 +244,7 @@ describe.skipIf(!databaseUrl)("mobile-access and dual-mode auth (Postgres)", () 
 
       // Handoff on Instance A, concurrent exchange on Instance A & Instance B
       const handoff = await instanceA.request(
-        `https://ai.sedabuy.com/api/auth/mobile-access/handoff?${query}`,
+        `https://app.example.test/api/auth/mobile-access/handoff?${query}`,
         { headers: { "cf-access-jwt-assertion": cfJwt } },
       );
       expect(handoff.status).toBe(302);
@@ -225,13 +252,21 @@ describe.skipIf(!databaseUrl)("mobile-access and dual-mode auth (Postgres)", () 
       expect(location).not.toContain(cfJwt);
       const code = new URL(location).searchParams.get("code")!;
 
+      const hash = createHash("sha256").update(code).digest("hex");
+      const row = await runAsSystem("inspect synthetic mobile exchange storage", () =>
+        db.prisma.verification.findUniqueOrThrow({ where: { id: `mobile-access:${hash}` } }),
+      );
+      expect(row.value).toMatch(/^[A-Za-z0-9_-]+$/);
+      expect(row.value).not.toContain(cfJwt);
+      expect(row.value).not.toContain(code);
+
       const [r1, r2] = await Promise.all([
-        instanceA.request("https://ai.sedabuy.com/api/auth/mobile-access/exchange", {
+        instanceA.request("https://app.example.test/api/auth/mobile-access/exchange", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ code, code_verifier: verifier, redirect_uri: REDIRECT_URI }),
         }),
-        instanceB.request("https://ai.sedabuy.com/api/auth/mobile-access/exchange", {
+        instanceB.request("https://app.example.test/api/auth/mobile-access/exchange", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({ code, code_verifier: verifier, redirect_uri: REDIRECT_URI }),
@@ -243,7 +278,7 @@ describe.skipIf(!databaseUrl)("mobile-access and dual-mode auth (Postgres)", () 
 
       // Replay fails on both instances
       const replay = await instanceB.request(
-        "https://ai.sedabuy.com/api/auth/mobile-access/exchange",
+        "https://app.example.test/api/auth/mobile-access/exchange",
         {
           method: "POST",
           headers: { "content-type": "application/json" },
@@ -254,13 +289,13 @@ describe.skipIf(!databaseUrl)("mobile-access and dual-mode auth (Postgres)", () 
 
       // Expiry fails on Instance B after 61s
       const handoff2 = await instanceA.request(
-        `https://ai.sedabuy.com/api/auth/mobile-access/handoff?${query}`,
+        `https://app.example.test/api/auth/mobile-access/handoff?${query}`,
         { headers: { "cf-access-jwt-assertion": cfJwt } },
       );
       const code2 = new URL(handoff2.headers.get("location")!).searchParams.get("code")!;
       currentMs += 61_000;
       const expired = await instanceB.request(
-        "https://ai.sedabuy.com/api/auth/mobile-access/exchange",
+        "https://app.example.test/api/auth/mobile-access/exchange",
         {
           method: "POST",
           headers: { "content-type": "application/json" },

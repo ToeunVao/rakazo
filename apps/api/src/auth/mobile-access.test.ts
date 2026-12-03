@@ -4,8 +4,8 @@ import { describe, expect, it } from "vitest";
 import { mountMobileAccessRoutes } from "./mobile-access.js";
 
 const REDIRECT_URI = "sedaai://access-callback";
-const TEAM_ISSUER = "https://toeun.cloudflareaccess.com";
-const AUD = "6e207680155cb458558d5e90d7811eebf9c2b20e53aa2ca229fcfd69a7d0d83d";
+const TEAM_ISSUER = "https://example.cloudflareaccess.com";
+const AUD = "fixture-audience";
 
 function makeRsaFixture() {
   const { publicKey, privateKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
@@ -44,7 +44,7 @@ describe("mobile-access PKCE handoff", () => {
     const currentMs = 1_700_000_000_000;
     const app = new Hono();
     mountMobileAccessRoutes(app, {
-      cfAccessTeamDomain: "toeun",
+      cfAccessTeamDomain: "example",
       cfAccessAud: AUD,
       now: () => currentMs,
       fetchImpl: async (url) => {
@@ -63,7 +63,7 @@ describe("mobile-access PKCE handoff", () => {
 
     const { verifier, challenge } = pkcePair();
     const state = "state-value-1234567890";
-    const handoffUrl = new URL("https://ai.sedabuy.com/api/auth/mobile-access/handoff");
+    const handoffUrl = new URL("https://app.example.test/api/auth/mobile-access/handoff");
     handoffUrl.searchParams.set("state", state);
     handoffUrl.searchParams.set("code_challenge", challenge);
     handoffUrl.searchParams.set("code_challenge_method", "S256");
@@ -85,7 +85,7 @@ describe("mobile-access PKCE handoff", () => {
     expect(code.length).toBeGreaterThanOrEqual(16);
 
     const exchangeRes = await app.request(
-      "https://ai.sedabuy.com/api/auth/mobile-access/exchange",
+      "https://app.example.test/api/auth/mobile-access/exchange",
       {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -102,16 +102,72 @@ describe("mobile-access PKCE handoff", () => {
     expect(exchangeBody.token).toBe(cfJwt);
 
     // Replaying the same authorization code must fail.
-    const replayRes = await app.request("https://ai.sedabuy.com/api/auth/mobile-access/exchange", {
+    const replayRes = await app.request(
+      "https://app.example.test/api/auth/mobile-access/exchange",
+      {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          code,
+          code_verifier: verifier,
+          redirect_uri: REDIRECT_URI,
+        }),
+      },
+    );
+    expect(replayRes.status).toBe(401);
+  });
+
+  it.each(["null", "[]", '["code"]', '"code"', "42", "true", "{"])(
+    "rejects an invalid JSON body (%s) without caching",
+    async (body) => {
+      const app = new Hono();
+      mountMobileAccessRoutes(app, { cfAccessTeamDomain: "example", cfAccessAud: AUD });
+      const result = await app.request("/api/auth/mobile-access/exchange", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body,
+      });
+      expect(result.status).toBe(400);
+      expect(result.headers.get("cache-control")).toBe("no-store");
+    },
+  );
+
+  it("rejects a JWT that expires before the authorization code", async () => {
+    const { jwk, privateKey } = makeRsaFixture();
+    let currentMs = 1_700_000_000_000;
+    const expiresAtMs = currentMs + 1_000;
+    const app = new Hono();
+    mountMobileAccessRoutes(app, {
+      cfAccessTeamDomain: "example",
+      cfAccessAud: AUD,
+      now: () => currentMs,
+      fetchImpl: async () => Response.json({ keys: [jwk] }),
+    });
+    const cfJwt = signCfJwt(privateKey, {
+      iss: TEAM_ISSUER,
+      aud: AUD,
+      exp: expiresAtMs / 1_000,
+    });
+    const { verifier, challenge } = pkcePair();
+    const query = new URLSearchParams({
+      state: "state-value-1234567890",
+      code_challenge: challenge,
+      code_challenge_method: "S256",
+      redirect_uri: REDIRECT_URI,
+    });
+    const handoff = await app.request(`/api/auth/mobile-access/handoff?${query}`, {
+      headers: { "cf-access-jwt-assertion": cfJwt },
+    });
+    expect(handoff.status).toBe(302);
+    const code = new URL(handoff.headers.get("location")!).searchParams.get("code");
+    currentMs = expiresAtMs;
+    const exchange = await app.request("/api/auth/mobile-access/exchange", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({
-        code,
-        code_verifier: verifier,
-        redirect_uri: REDIRECT_URI,
-      }),
+      body: JSON.stringify({ code, code_verifier: verifier, redirect_uri: REDIRECT_URI }),
     });
-    expect(replayRes.status).toBe(401);
+    expect(exchange.status).toBe(401);
+    expect(exchange.headers.get("cache-control")).toBe("no-store");
   });
 
   it("supports the legacy /auth/mobile-access-handoff path", async () => {
@@ -119,7 +175,7 @@ describe("mobile-access PKCE handoff", () => {
     const currentMs = 1_700_000_000_000;
     const app = new Hono();
     mountMobileAccessRoutes(app, {
-      cfAccessTeamDomain: "toeun",
+      cfAccessTeamDomain: "example",
       cfAccessAud: AUD,
       now: () => currentMs,
       fetchImpl: async () => Response.json({ keys: [jwk] }),
@@ -130,7 +186,7 @@ describe("mobile-access PKCE handoff", () => {
       exp: Math.floor(currentMs / 1_000) + 3_600,
     });
     const { challenge } = pkcePair();
-    const url = `https://ai.sedabuy.com/auth/mobile-access-handoff?state=state-value-1234567890&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
+    const url = `https://app.example.test/auth/mobile-access-handoff?state=state-value-1234567890&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`;
     const res = await app.request(url, {
       headers: { "cf-access-jwt-assertion": cfJwt },
     });
@@ -142,7 +198,7 @@ describe("mobile-access PKCE handoff", () => {
     let currentMs = 1_700_000_000_000;
     const app = new Hono();
     mountMobileAccessRoutes(app, {
-      cfAccessTeamDomain: "toeun",
+      cfAccessTeamDomain: "example",
       cfAccessAud: AUD,
       now: () => currentMs,
       fetchImpl: async () => Response.json({ keys: [jwk] }),
@@ -152,9 +208,19 @@ describe("mobile-access PKCE handoff", () => {
 
     // Open redirect attempt
     const badRedirect = await app.request(
-      `https://ai.sedabuy.com/api/auth/mobile-access/handoff?state=state-value-1234567890&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=https://evil.example/cb`,
+      `https://app.example.test/api/auth/mobile-access/handoff?state=state-value-1234567890&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=https://evil.example/cb`,
     );
     expect(badRedirect.status).toBe(400);
+
+    const badSignature = signCfJwt(makeRsaFixture().privateKey, {
+      iss: TEAM_ISSUER,
+      aud: AUD,
+      exp: Math.floor(currentMs / 1_000) + 3_600,
+    });
+    const invalid = await app.request(`/api/auth/mobile-access/handoff?${baseQuery}`, {
+      headers: { "cf-access-jwt-assertion": badSignature },
+    });
+    expect(invalid.status).toBe(401);
 
     // Wrong issuer
     const wrongIss = signCfJwt(privateKey, {
@@ -164,7 +230,7 @@ describe("mobile-access PKCE handoff", () => {
     });
     expect(
       (
-        await app.request(`https://ai.sedabuy.com/api/auth/mobile-access/handoff?${baseQuery}`, {
+        await app.request(`https://app.example.test/api/auth/mobile-access/handoff?${baseQuery}`, {
           headers: { "cf-access-jwt-assertion": wrongIss },
         })
       ).status,
@@ -178,7 +244,7 @@ describe("mobile-access PKCE handoff", () => {
     });
     expect(
       (
-        await app.request(`https://ai.sedabuy.com/api/auth/mobile-access/handoff?${baseQuery}`, {
+        await app.request(`https://app.example.test/api/auth/mobile-access/handoff?${baseQuery}`, {
           headers: { "cf-access-jwt-assertion": wrongAud },
         })
       ).status,
@@ -192,7 +258,7 @@ describe("mobile-access PKCE handoff", () => {
     });
     expect(
       (
-        await app.request(`https://ai.sedabuy.com/api/auth/mobile-access/handoff?${baseQuery}`, {
+        await app.request(`https://app.example.test/api/auth/mobile-access/handoff?${baseQuery}`, {
           headers: { "cf-access-jwt-assertion": expiredJwt },
         })
       ).status,
@@ -205,13 +271,13 @@ describe("mobile-access PKCE handoff", () => {
       exp: Math.floor(currentMs / 1_000) + 3_600,
     });
     const handoffRes = await app.request(
-      `https://ai.sedabuy.com/api/auth/mobile-access/handoff?${baseQuery}`,
+      `https://app.example.test/api/auth/mobile-access/handoff?${baseQuery}`,
       { headers: { "cf-access-jwt-assertion": validJwt } },
     );
     const code = new URL(handoffRes.headers.get("location")!).searchParams.get("code")!;
 
     const wrongVerifierRes = await app.request(
-      "https://ai.sedabuy.com/api/auth/mobile-access/exchange",
+      "https://app.example.test/api/auth/mobile-access/exchange",
       {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -226,7 +292,7 @@ describe("mobile-access PKCE handoff", () => {
 
     // Even with the right verifier afterwards, the invalidated code cannot be reused.
     const afterWrongRes = await app.request(
-      "https://ai.sedabuy.com/api/auth/mobile-access/exchange",
+      "https://app.example.test/api/auth/mobile-access/exchange",
       {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -241,13 +307,13 @@ describe("mobile-access PKCE handoff", () => {
 
     // Expired authorization code
     const handoffRes2 = await app.request(
-      `https://ai.sedabuy.com/api/auth/mobile-access/handoff?${baseQuery}`,
+      `https://app.example.test/api/auth/mobile-access/handoff?${baseQuery}`,
       { headers: { "cf-access-jwt-assertion": validJwt } },
     );
     const code2 = new URL(handoffRes2.headers.get("location")!).searchParams.get("code")!;
     currentMs += 61_000;
     const expiredCodeRes = await app.request(
-      "https://ai.sedabuy.com/api/auth/mobile-access/exchange",
+      "https://app.example.test/api/auth/mobile-access/exchange",
       {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -268,13 +334,13 @@ describe("mobile-access PKCE handoff", () => {
     expect(
       (
         await unconfigured.request(
-          `https://ai.sedabuy.com/api/auth/mobile-access/handoff?state=state-value-1234567890&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`,
+          `https://app.example.test/api/auth/mobile-access/handoff?state=state-value-1234567890&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`,
         )
       ).status,
     ).toBe(503);
     expect(
       (
-        await unconfigured.request("https://ai.sedabuy.com/api/auth/mobile-access/exchange", {
+        await unconfigured.request("https://app.example.test/api/auth/mobile-access/exchange", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
@@ -290,7 +356,7 @@ describe("mobile-access PKCE handoff", () => {
     const currentMs = 1_700_000_000_000;
     const app = new Hono();
     mountMobileAccessRoutes(app, {
-      cfAccessTeamDomain: "toeun",
+      cfAccessTeamDomain: "example",
       cfAccessAud: AUD,
       now: () => currentMs,
       fetchImpl: async () => Response.json({ keys: [jwk] }),
@@ -301,18 +367,18 @@ describe("mobile-access PKCE handoff", () => {
       exp: Math.floor(currentMs / 1_000) + 3_600,
     });
     const handoffRes = await app.request(
-      `https://ai.sedabuy.com/api/auth/mobile-access/handoff?state=state-value-1234567890&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`,
+      `https://app.example.test/api/auth/mobile-access/handoff?state=state-value-1234567890&code_challenge=${challenge}&code_challenge_method=S256&redirect_uri=${encodeURIComponent(REDIRECT_URI)}`,
       { headers: { "cf-access-jwt-assertion": cfJwt } },
     );
     const code = new URL(handoffRes.headers.get("location")!).searchParams.get("code")!;
 
     const [r1, r2] = await Promise.all([
-      app.request("https://ai.sedabuy.com/api/auth/mobile-access/exchange", {
+      app.request("https://app.example.test/api/auth/mobile-access/exchange", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ code, code_verifier: verifier, redirect_uri: REDIRECT_URI }),
       }),
-      app.request("https://ai.sedabuy.com/api/auth/mobile-access/exchange", {
+      app.request("https://app.example.test/api/auth/mobile-access/exchange", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ code, code_verifier: verifier, redirect_uri: REDIRECT_URI }),
