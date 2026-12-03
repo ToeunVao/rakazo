@@ -60,7 +60,7 @@ it("embeds one notification extension whose version follows the app across prebu
   }
 });
 
-it("lists the extension for EAS signing with the communication entitlement", () => {
+it("lists the extension for EAS signing without the restricted communication entitlement", () => {
   const app = JSON.parse(readFileSync(join(__dirname, "..", "app.json"), "utf8")).expo;
   const extension = app.extra.eas.build.experimental.ios.appExtensions.find(
     (entry) => entry.targetName === "AgentNotifications",
@@ -68,9 +68,10 @@ it("lists the extension for EAS signing with the communication entitlement", () 
   expect(extension).toEqual({
     targetName: "AgentNotifications",
     bundleIdentifier: `${app.ios.bundleIdentifier}.notifications`,
-    entitlements: { "com.apple.developer.usernotifications.communication": true },
   });
-  expect(app.ios.entitlements["com.apple.developer.usernotifications.communication"]).toBe(true);
+  expect(
+    app.ios.entitlements["com.apple.developer.usernotifications.communication"],
+  ).toBeUndefined();
 });
 
 it("gives the extension its own Info.plist reference and a bundle name", () => {

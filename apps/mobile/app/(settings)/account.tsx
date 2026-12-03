@@ -463,7 +463,7 @@ export default function Account({ embedded = false }: { embedded?: boolean } = {
 
         <View style={[styles.about, embedded && styles.embeddedFooter]}>
           <AppMark />
-          <Text style={styles.brandName}>SEDA AI</Text>
+          <Text style={styles.brandName}>SEDA Bot</Text>
           <Text style={styles.versionLine}>{t`Bots Team by Sedabuy`}</Text>
           {versionInfo.nativeLabel || updateLabel ? (
             <View

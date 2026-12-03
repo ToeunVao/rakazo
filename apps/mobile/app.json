@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "SEDA AI",
+    "name": "SEDA Bot",
     "slug": "seda-ai",
     "scheme": "sedaai",
     "version": "1.0.0",
@@ -24,36 +24,36 @@
         "expo-secure-store",
         {
           "configureAndroidBackup": false,
-          "faceIDPermission": "Allow SEDA AI to use Face ID to unlock your session."
+          "faceIDPermission": "Allow SEDA Bot to use Face ID to unlock your session."
         }
       ],
       [
         "expo-audio",
         {
           "enableBackgroundPlayback": false,
-          "microphonePermission": "SEDA AI uses the microphone for voice calls with your AI bots."
+          "microphonePermission": "SEDA Bot uses the microphone for voice calls with your AI bots."
         }
       ],
       [
         "expo-speech-recognition",
         {
-          "speechRecognitionPermission": "SEDA AI turns your speech into messages during voice calls.",
-          "microphonePermission": "SEDA AI uses the microphone for voice calls with your AI bots."
+          "speechRecognitionPermission": "SEDA Bot turns your speech into messages during voice calls.",
+          "microphonePermission": "SEDA Bot uses the microphone for voice calls with your AI bots."
         }
       ],
       "expo-localization",
       [
         "expo-media-library",
         {
-          "savePhotosPermission": "SEDA AI saves photos and videos you download from Artifacts to your photo library.",
+          "savePhotosPermission": "SEDA Bot saves photos and videos you download from Artifacts to your photo library.",
           "granularPermissions": []
         }
       ],
       [
         "expo-calendar",
         {
-          "calendarPermission": "Allow SEDA AI to read and add events in calendars you choose for your bots.",
-          "remindersPermission": "Allow SEDA AI to create and complete reminders in lists you choose for your bots."
+          "calendarPermission": "Allow SEDA Bot to read and add events in calendars you choose for your bots.",
+          "remindersPermission": "Allow SEDA Bot to create and complete reminders in lists you choose for your bots."
         }
       ],
       "@react-native-vector-icons/ionicons",
@@ -68,9 +68,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "SEDA AI uses your photo library so you can attach images to a bot message.",
-          "cameraPermission": "SEDA AI uses the camera so you can attach photos to a bot message.",
-          "microphonePermission": "SEDA AI uses the microphone for voice calls with your AI bots."
+          "photosPermission": "SEDA Bot uses your photo library so you can attach images to a bot message.",
+          "cameraPermission": "SEDA Bot uses the camera so you can attach photos to a bot message.",
+          "microphonePermission": "SEDA Bot uses the microphone for voice calls with your AI bots."
         }
       ],
       "./plugins/with-share-extension",
@@ -146,10 +146,10 @@
         "usesNonExemptEncryption": false
       },
       "infoPlist": {
-        "NSCameraUsageDescription": "SEDA AI uses the camera so you can attach photos to a bot message.",
-        "NSPhotoLibraryUsageDescription": "SEDA AI uses your photo library so you can attach images to a bot message.",
-        "NSLocalNetworkUsageDescription": "SEDA AI uses the local network when connecting to authorized devices.",
-        "NSFaceIDUsageDescription": "Allow SEDA AI to use Face ID to unlock your session.",
+        "NSCameraUsageDescription": "SEDA Bot uses the camera so you can attach photos to a bot message.",
+        "NSPhotoLibraryUsageDescription": "SEDA Bot uses your photo library so you can attach images to a bot message.",
+        "NSLocalNetworkUsageDescription": "SEDA Bot uses the local network when connecting to authorized devices.",
+        "NSFaceIDUsageDescription": "Allow SEDA Bot to use Face ID to unlock your session.",
         "NSAppTransportSecurity": {
           "NSAllowsLocalNetworking": true
         },
@@ -157,8 +157,7 @@
         "NSUserActivityTypes": ["INSendMessageIntent"]
       },
       "entitlements": {
-        "com.apple.developer.usernotifications.time-sensitive": true,
-        "com.apple.developer.usernotifications.communication": true
+        "com.apple.developer.usernotifications.time-sensitive": true
       }
     },
     "android": {
@@ -211,10 +210,7 @@
                 },
                 {
                   "targetName": "AgentNotifications",
-                  "bundleIdentifier": "com.sedabuy.ai.notifications",
-                  "entitlements": {
-                    "com.apple.developer.usernotifications.communication": true
-                  }
+                  "bundleIdentifier": "com.sedabuy.ai.notifications"
                 }
               ]
             }

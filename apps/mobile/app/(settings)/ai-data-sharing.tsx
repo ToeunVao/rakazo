@@ -123,7 +123,7 @@ export default function AiDataSharing() {
               />
             ))}
             <SettingsRow
-              title={t`SEDA AI`}
+              title={t`SEDA Bot`}
               accessibilityRole="link"
               chevron="right"
               onPress={() => void openExternalUrl(status.privacyUrl ?? AI_PRIVACY_URL)}

@@ -319,7 +319,7 @@ export default function Paywall() {
         </View>
         <View style={styles.footer}>
           <NativeActionButton
-            label={started === "byok" ? t`Connect your AI` : t`Start using SEDA AI`}
+            label={started === "byok" ? t`Connect your AI` : t`Start using SEDA Bot`}
             onPress={() => {
               router.back();
               if (started === "byok") router.push("/models");
@@ -436,11 +436,11 @@ export default function Paywall() {
           </Text>
           {status.freePeriodEnded ? (
             <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
-              {t`A subscription is required to continue using SEDA AI.`}
+              {t`A subscription is required to continue using SEDA Bot.`}
             </Text>
           ) : !dismissible && monthlyPrice ? (
             <Text style={[styles.lead, { color: tokens.mutedForeground }]}>
-              {t`A subscription is required to use SEDA AI.`}
+              {t`A subscription is required to use SEDA Bot.`}
             </Text>
           ) : null}
         </View>

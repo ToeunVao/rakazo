@@ -201,7 +201,7 @@ export default function BillingScreen() {
               : plan === "byok"
                 ? t`Your subscription or API key`
                 : plan === "credits"
-                  ? t`SEDA AI credits`
+                  ? t`SEDA Bot credits`
                   : t`None`
           }
         />
@@ -442,7 +442,7 @@ export default function BillingScreen() {
           ) : null}
           {status.canManage && status.funding === "byok" && (status.balanceUsd ?? 0) > 0 ? (
             <SettingsRow
-              title={t`Use SEDA AI credits`}
+              title={t`Use SEDA Bot credits`}
               disabled={pending || !status.creditPurchasesEnabled}
               onPress={() =>
                 action(async (send) => {

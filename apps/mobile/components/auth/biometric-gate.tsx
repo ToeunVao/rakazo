@@ -24,7 +24,7 @@ export function BiometricGate({ onUsePassword }: { onUsePassword: () => void }) 
     setVerifying(true);
     setError(null);
     try {
-      const result = await unlockWithBiometrics(t`Unlock SEDA AI`);
+      const result = await unlockWithBiometrics(t`Unlock SEDA Bot`);
       if (result.ok) {
         hapticImpact();
         return;
@@ -54,7 +54,7 @@ export function BiometricGate({ onUsePassword }: { onUsePassword: () => void }) 
       </View>
       <View style={styles.center}>
         <AppMark size={80} />
-        <Text style={[styles.title, { color: tokens.foreground }]}>SEDA AI</Text>
+        <Text style={[styles.title, { color: tokens.foreground }]}>SEDA Bot</Text>
         <Text style={[styles.subtitle, { color: tokens.mutedForeground }]}>
           {t`Your intelligent AI team.`}
         </Text>

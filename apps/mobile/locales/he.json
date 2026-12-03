@@ -1,11 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "SEDA AI משתמשת במצלמה כדי שתוכלו לצרף תמונות להודעה לבוט.",
-    "NSPhotoLibraryUsageDescription": "SEDA AI משתמשת בספריית התמונות שלכם כדי שתוכלו לצרף תמונות להודעה לבוט.",
-    "NSPhotoLibraryAddUsageDescription": "SEDA AI שומרת בספריית התמונות שלכם תמונות וסרטונים שהורדתם מהתוצרים.",
-    "NSLocalNetworkUsageDescription": "SEDA AI מתחברת לשרת SEDA AI באירוח עצמי ברשת המקומית שלכם.",
-    "NSMicrophoneUsageDescription": "SEDA AI משתמשת במיקרופון לשיחות קוליות עם הבוטים שלכם.",
-    "NSSpeechRecognitionUsageDescription": "SEDA AI הופכת את הדיבור שלכם להודעות במהלך שיחות קוליות.",
-    "NSFaceIDUsageDescription": "אפשרו ל-SEDA AI להשתמש ב-Face ID."
+    "NSCameraUsageDescription": "SEDA Bot משתמשת במצלמה כדי שתוכלו לצרף תמונות להודעה לבוט.",
+    "NSPhotoLibraryUsageDescription": "SEDA Bot משתמשת בספריית התמונות שלכם כדי שתוכלו לצרף תמונות להודעה לבוט.",
+    "NSPhotoLibraryAddUsageDescription": "SEDA Bot שומרת בספריית התמונות שלכם תמונות וסרטונים שהורדתם מהתוצרים.",
+    "NSLocalNetworkUsageDescription": "SEDA Bot מתחברת לשרת SEDA Bot באירוח עצמי ברשת המקומית שלכם.",
+    "NSMicrophoneUsageDescription": "SEDA Bot משתמשת במיקרופון לשיחות קוליות עם הבוטים שלכם.",
+    "NSSpeechRecognitionUsageDescription": "SEDA Bot הופכת את הדיבור שלכם להודעות במהלך שיחות קוליות.",
+    "NSFaceIDUsageDescription": "אפשרו ל-SEDA Bot להשתמש ב-Face ID."
   }
 }

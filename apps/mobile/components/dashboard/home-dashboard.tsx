@@ -45,7 +45,7 @@ type HomeDashboardProps = {
   onNewBot: () => void;
 };
 
-/** Apple-native SEDA AI Bots Team home dashboard powered strictly by live backend data. */
+/** Apple-native SEDA Bot Bots Team home dashboard powered strictly by live backend data. */
 export function HomeDashboard({
   me,
   bots,
@@ -136,7 +136,7 @@ export function HomeDashboard({
       {/* Welcome header */}
       <View style={styles.header}>
         <View style={styles.headerTitleGroup}>
-          <Text style={[styles.brandKicker, { color: brand.accent }]}>{t`SEDA AI`}</Text>
+          <Text style={[styles.brandKicker, { color: brand.accent }]}>{t`SEDA Bot`}</Text>
           <Text
             accessibilityRole="header"
             numberOfLines={2}

@@ -1,11 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "SEDA AI, bir bota gönderilen mesaja fotoğraf ekleyebilmeniz için kamerayı kullanır.",
-    "NSPhotoLibraryUsageDescription": "SEDA AI, bir bota gönderilen mesaja görsel ekleyebilmeniz için fotoğraf arşivinizi kullanır.",
-    "NSPhotoLibraryAddUsageDescription": "SEDA AI, Çıktılar'dan indirdiğiniz fotoğrafları ve videoları fotoğraf arşivinize kaydeder.",
-    "NSLocalNetworkUsageDescription": "SEDA AI, yerel ağınızdaki kendi barındırdığınız SEDA AI sunucusuna bağlanır.",
-    "NSMicrophoneUsageDescription": "SEDA AI, botlarınızla sesli görüşmeler için mikrofonu kullanır.",
-    "NSSpeechRecognitionUsageDescription": "SEDA AI, sesli görüşmeler sırasında konuşmanızı mesajlara dönüştürür.",
-    "NSFaceIDUsageDescription": "SEDA AI'nun Face ID kullanmasına izin verin."
+    "NSCameraUsageDescription": "SEDA Bot, bir bota gönderilen mesaja fotoğraf ekleyebilmeniz için kamerayı kullanır.",
+    "NSPhotoLibraryUsageDescription": "SEDA Bot, bir bota gönderilen mesaja görsel ekleyebilmeniz için fotoğraf arşivinizi kullanır.",
+    "NSPhotoLibraryAddUsageDescription": "SEDA Bot, Çıktılar'dan indirdiğiniz fotoğrafları ve videoları fotoğraf arşivinize kaydeder.",
+    "NSLocalNetworkUsageDescription": "SEDA Bot, yerel ağınızdaki kendi barındırdığınız SEDA Bot sunucusuna bağlanır.",
+    "NSMicrophoneUsageDescription": "SEDA Bot, botlarınızla sesli görüşmeler için mikrofonu kullanır.",
+    "NSSpeechRecognitionUsageDescription": "SEDA Bot, sesli görüşmeler sırasında konuşmanızı mesajlara dönüştürür.",
+    "NSFaceIDUsageDescription": "SEDA Bot'nun Face ID kullanmasına izin verin."
   }
 }

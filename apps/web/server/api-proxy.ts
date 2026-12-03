@@ -17,6 +17,7 @@ export const DEVICE_SOCKET = `^${USER_DEVICE_CONNECT_PATH}(?:\\?|$)`;
  */
 export const API_ROUTES: Readonly<Record<string, boolean>> = {
   "/api": false,
+  "/auth/mobile-access-handoff": false,
   [DEVICE_SOCKET]: true,
   "/rpc": false,
   // Native app domain association, served by the API from deployment settings.

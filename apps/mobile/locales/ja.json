@@ -1,11 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "SEDA AI はボットへのメッセージに写真を添付するためにカメラを使用します。",
-    "NSPhotoLibraryUsageDescription": "SEDA AI はボットへのメッセージに画像を添付するために写真ライブラリを使用します。",
-    "NSPhotoLibraryAddUsageDescription": "SEDA AI は成果物からダウンロードした写真やビデオを写真ライブラリに保存します。",
-    "NSLocalNetworkUsageDescription": "SEDA AI はローカルネットワーク上のセルフホストの SEDA AI サーバーに接続します。",
-    "NSMicrophoneUsageDescription": "SEDA AI はボットとの音声通話にマイクを使用します。",
-    "NSSpeechRecognitionUsageDescription": "SEDA AI は音声通話中にあなたの話した内容をメッセージに変換します。",
-    "NSFaceIDUsageDescription": "SEDA AI に Face ID の使用を許可します。"
+    "NSCameraUsageDescription": "SEDA Bot はボットへのメッセージに写真を添付するためにカメラを使用します。",
+    "NSPhotoLibraryUsageDescription": "SEDA Bot はボットへのメッセージに画像を添付するために写真ライブラリを使用します。",
+    "NSPhotoLibraryAddUsageDescription": "SEDA Bot は成果物からダウンロードした写真やビデオを写真ライブラリに保存します。",
+    "NSLocalNetworkUsageDescription": "SEDA Bot はローカルネットワーク上のセルフホストの SEDA Bot サーバーに接続します。",
+    "NSMicrophoneUsageDescription": "SEDA Bot はボットとの音声通話にマイクを使用します。",
+    "NSSpeechRecognitionUsageDescription": "SEDA Bot は音声通話中にあなたの話した内容をメッセージに変換します。",
+    "NSFaceIDUsageDescription": "SEDA Bot に Face ID の使用を許可します。"
   }
 }

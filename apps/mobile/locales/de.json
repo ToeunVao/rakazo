@@ -1,11 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "SEDA AI verwendet die Kamera, damit du Fotos an eine Nachricht an einen Bot anhängen kannst.",
-    "NSPhotoLibraryUsageDescription": "SEDA AI verwendet deine Fotomediathek, damit du Bilder an eine Nachricht an einen Bot anhängen kannst.",
-    "NSPhotoLibraryAddUsageDescription": "SEDA AI speichert Fotos und Videos, die du aus Artefakten herunterlädst, in deiner Fotomediathek.",
-    "NSLocalNetworkUsageDescription": "SEDA AI verbindet sich mit einem selbst gehosteten SEDA AI-Server in deinem lokalen Netzwerk.",
-    "NSMicrophoneUsageDescription": "SEDA AI verwendet das Mikrofon für Sprachanrufe mit deinen Bots.",
-    "NSSpeechRecognitionUsageDescription": "SEDA AI wandelt deine Sprache während Sprachanrufen in Nachrichten um.",
-    "NSFaceIDUsageDescription": "Erlaube SEDA AI den Zugriff auf deine Face ID-Daten."
+    "NSCameraUsageDescription": "SEDA Bot verwendet die Kamera, damit du Fotos an eine Nachricht an einen Bot anhängen kannst.",
+    "NSPhotoLibraryUsageDescription": "SEDA Bot verwendet deine Fotomediathek, damit du Bilder an eine Nachricht an einen Bot anhängen kannst.",
+    "NSPhotoLibraryAddUsageDescription": "SEDA Bot speichert Fotos und Videos, die du aus Artefakten herunterlädst, in deiner Fotomediathek.",
+    "NSLocalNetworkUsageDescription": "SEDA Bot verbindet sich mit einem selbst gehosteten SEDA Bot-Server in deinem lokalen Netzwerk.",
+    "NSMicrophoneUsageDescription": "SEDA Bot verwendet das Mikrofon für Sprachanrufe mit deinen Bots.",
+    "NSSpeechRecognitionUsageDescription": "SEDA Bot wandelt deine Sprache während Sprachanrufen in Nachrichten um.",
+    "NSFaceIDUsageDescription": "Erlaube SEDA Bot den Zugriff auf deine Face ID-Daten."
   }
 }

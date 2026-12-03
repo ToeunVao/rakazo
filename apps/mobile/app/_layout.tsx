@@ -488,7 +488,7 @@ function LayoutContent() {
                     >
                       <Stack.Screen
                         name="index"
-                        options={{ headerShown: false, title: "SEDA AI" }}
+                        options={{ headerShown: false, title: "SEDA Bot" }}
                       />
                       <Stack.Screen
                         name="search"

@@ -1,11 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "SEDA AI gebruikt de camera zodat je foto's kunt toevoegen aan een bericht aan een bot.",
-    "NSPhotoLibraryUsageDescription": "SEDA AI gebruikt je fotobibliotheek zodat je afbeeldingen kunt toevoegen aan een bericht aan een bot.",
-    "NSPhotoLibraryAddUsageDescription": "SEDA AI bewaart foto's en video's die je uit Artefacten downloadt in je fotobibliotheek.",
-    "NSLocalNetworkUsageDescription": "SEDA AI maakt verbinding met een zelfgehoste SEDA AI-server op je lokale netwerk.",
-    "NSMicrophoneUsageDescription": "SEDA AI gebruikt de microfoon voor spraakgesprekken met je bots.",
-    "NSSpeechRecognitionUsageDescription": "SEDA AI zet je spraak om in berichten tijdens spraakgesprekken.",
-    "NSFaceIDUsageDescription": "Sta SEDA AI toe Face ID te gebruiken."
+    "NSCameraUsageDescription": "SEDA Bot gebruikt de camera zodat je foto's kunt toevoegen aan een bericht aan een bot.",
+    "NSPhotoLibraryUsageDescription": "SEDA Bot gebruikt je fotobibliotheek zodat je afbeeldingen kunt toevoegen aan een bericht aan een bot.",
+    "NSPhotoLibraryAddUsageDescription": "SEDA Bot bewaart foto's en video's die je uit Artefacten downloadt in je fotobibliotheek.",
+    "NSLocalNetworkUsageDescription": "SEDA Bot maakt verbinding met een zelfgehoste SEDA Bot-server op je lokale netwerk.",
+    "NSMicrophoneUsageDescription": "SEDA Bot gebruikt de microfoon voor spraakgesprekken met je bots.",
+    "NSSpeechRecognitionUsageDescription": "SEDA Bot zet je spraak om in berichten tijdens spraakgesprekken.",
+    "NSFaceIDUsageDescription": "Sta SEDA Bot toe Face ID te gebruiken."
   }
 }

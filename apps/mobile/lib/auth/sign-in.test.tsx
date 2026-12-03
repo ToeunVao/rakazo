@@ -289,9 +289,10 @@ async function press(label: string) {
   await act(async () => btn!.click());
 }
 
-it("renders minimal SEDA AI login with zero server URL, server selector, Rakazo branding, or fake social buttons", async () => {
+it("renders minimal SEDA Bot login with zero server URL, server selector, Rakazo branding, or fake social buttons", async () => {
   await render();
-  expect(host.textContent).toContain("SEDA AI");
+  expect(host.textContent).toContain("SEDA Bot");
+  expect(host.textContent).not.toContain("SEDA AI");
   expect(host.textContent).toContain("Your intelligent AI team.");
   expect(host.textContent).toContain("Welcome back");
   expect(host.querySelector('[data-testid="seda-app-mark"]')).not.toBeNull();

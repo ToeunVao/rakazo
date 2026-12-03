@@ -53,7 +53,7 @@ import {
   getBiometricLockSnapshot,
   isBiometricHardwareAvailable,
 } from "../lib/auth/biometric-lock";
-import { startEdgeAccessSignIn } from "../lib/auth/edge-access";
+import { EdgeAccessRequiredError, startEdgeAccessSignIn } from "../lib/auth/edge-access";
 import { passkeysAvailable, signInWithPasskey } from "../lib/auth/passkey";
 import { continueWithSso } from "../lib/auth/sso";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
@@ -91,6 +91,7 @@ export default function SignIn() {
   const [apiBase, setApiBase] = useState(() => currentApiBase());
   const [reset, setReset] = useState<PasswordResetCapabilities | null>(null);
   const [capabilityError, setCapabilityError] = useState(false);
+  const [edgeAccessRequired, setEdgeAccessRequired] = useState(false);
   const [capabilityAttempt, setCapabilityAttempt] = useState(0);
   const [resetSent, setResetSent] = useState(false);
   const [code, setCode] = useState("");
@@ -119,14 +120,24 @@ export default function SignIn() {
     let active = true;
     setReset(null);
     setCapabilityError(false);
+    setEdgeAccessRequired(false);
     setCodeSent(false);
     setCode("");
     void passwordResetCapabilities()
       .then((capabilities) => {
-        if (active) setReset(capabilities);
+        if (!active) return;
+        setReset(capabilities);
+        if (capabilities.registrationOpen === false && mode === "up") {
+          setMode("in");
+        }
       })
-      .catch(() => {
-        if (active) setCapabilityError(true);
+      .catch((caught) => {
+        if (!active) return;
+        if (caught instanceof EdgeAccessRequiredError) {
+          setEdgeAccessRequired(true);
+        } else {
+          setCapabilityError(true);
+        }
       });
     return () => {
       active = false;
@@ -170,8 +181,8 @@ export default function SignIn() {
       const title = Platform.OS === "ios" ? t`Enable Face ID?` : t`Enable biometric unlock?`;
       const message =
         Platform.OS === "ios"
-          ? t`Use Face ID to unlock SEDA AI quickly next time you open the app.`
-          : t`Use your device biometrics to unlock SEDA AI quickly next time you open the app.`;
+          ? t`Use Face ID to unlock SEDA Bot quickly next time you open the app.`
+          : t`Use your device biometrics to unlock SEDA Bot quickly next time you open the app.`;
       Alert.alert(
         title,
         message,
@@ -180,7 +191,7 @@ export default function SignIn() {
           {
             text: t`Enable`,
             onPress: () => {
-              void enableBiometricLock(t`Enable biometric unlock for SEDA AI`).finally(resolve);
+              void enableBiometricLock(t`Enable biometric unlock for SEDA Bot`).finally(resolve);
             },
           },
         ],
@@ -333,7 +344,7 @@ export default function SignIn() {
           >
             <View style={styles.hero}>
               <AppMark size={76} />
-              <Text style={[styles.brandTitle, { color: tokens.foreground }]}>SEDA AI</Text>
+              <Text style={[styles.brandTitle, { color: tokens.foreground }]}>SEDA Bot</Text>
               <Text style={[styles.brandSubtitle, { color: tokens.mutedForeground }]}>
                 {t`Your intelligent AI team.`}
               </Text>
@@ -377,10 +388,10 @@ export default function SignIn() {
                 </View>
               ) : (
                 <>
-                  {capabilityError ? (
+                  {edgeAccessRequired ? (
                     <View accessibilityRole="alert" style={styles.errorBox}>
-                      <Text style={[styles.errorText, { color: tokens.destructive }]}>
-                        {t`Could not connect to SEDA AI. Check your connection and try again.`}
+                      <Text style={[styles.errorText, { color: tokens.mutedForeground }]}>
+                        {t`Verify access to continue signing in to SEDA Bot.`}
                       </Text>
                       <Pressable
                         accessibilityRole="button"
@@ -396,6 +407,24 @@ export default function SignIn() {
                           {t`Verify access`}
                         </Text>
                       </Pressable>
+                      <Pressable
+                        accessibilityRole="button"
+                        onPress={() => {
+                          hapticSelection();
+                          setCapabilityAttempt((value) => value + 1);
+                        }}
+                        style={[styles.secondaryButton, { borderColor: brand.hairline }]}
+                      >
+                        <Text style={[styles.secondaryButtonText, { color: tokens.foreground }]}>
+                          {t`Try again`}
+                        </Text>
+                      </Pressable>
+                    </View>
+                  ) : capabilityError ? (
+                    <View accessibilityRole="alert" style={styles.errorBox}>
+                      <Text style={[styles.errorText, { color: tokens.destructive }]}>
+                        {t`Could not connect to SEDA Bot. Check your connection and try again.`}
+                      </Text>
                       <Pressable
                         accessibilityRole="button"
                         onPress={() => {

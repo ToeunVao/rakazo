@@ -1,11 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "SEDA AI ใช้กล้องเพื่อให้คุณแนบรูปภาพกับข้อความถึงบอทได้",
-    "NSPhotoLibraryUsageDescription": "SEDA AI ใช้คลังรูปภาพของคุณเพื่อให้แนบรูปภาพกับข้อความถึงบอทได้",
-    "NSPhotoLibraryAddUsageDescription": "SEDA AI บันทึกรูปภาพและวิดีโอที่คุณดาวน์โหลดจากอาร์ติแฟกต์ลงในคลังรูปภาพของคุณ",
-    "NSLocalNetworkUsageDescription": "SEDA AI เชื่อมต่อกับเซิร์ฟเวอร์ SEDA AI ที่ติดตั้งเองบนเครือข่ายภายในของคุณ",
-    "NSMicrophoneUsageDescription": "SEDA AI ใช้ไมโครโฟนระหว่างการแชทด้วยเสียงกับบอท",
-    "NSSpeechRecognitionUsageDescription": "SEDA AI แปลงเสียงพูดของคุณเป็นข้อความระหว่างการแชทด้วยเสียง",
-    "NSFaceIDUsageDescription": "อนุญาตให้ SEDA AI ใช้ Face ID"
+    "NSCameraUsageDescription": "SEDA Bot ใช้กล้องเพื่อให้คุณแนบรูปภาพกับข้อความถึงบอทได้",
+    "NSPhotoLibraryUsageDescription": "SEDA Bot ใช้คลังรูปภาพของคุณเพื่อให้แนบรูปภาพกับข้อความถึงบอทได้",
+    "NSPhotoLibraryAddUsageDescription": "SEDA Bot บันทึกรูปภาพและวิดีโอที่คุณดาวน์โหลดจากอาร์ติแฟกต์ลงในคลังรูปภาพของคุณ",
+    "NSLocalNetworkUsageDescription": "SEDA Bot เชื่อมต่อกับเซิร์ฟเวอร์ SEDA Bot ที่ติดตั้งเองบนเครือข่ายภายในของคุณ",
+    "NSMicrophoneUsageDescription": "SEDA Bot ใช้ไมโครโฟนระหว่างการแชทด้วยเสียงกับบอท",
+    "NSSpeechRecognitionUsageDescription": "SEDA Bot แปลงเสียงพูดของคุณเป็นข้อความระหว่างการแชทด้วยเสียง",
+    "NSFaceIDUsageDescription": "อนุญาตให้ SEDA Bot ใช้ Face ID"
   }
 }

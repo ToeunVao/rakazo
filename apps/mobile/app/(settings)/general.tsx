@@ -141,7 +141,7 @@ export default function General() {
     setUpdatingBiometric(true);
     try {
       if (next) {
-        const enabled = await enableBiometricLock(t`Enable biometric unlock for SEDA AI`);
+        const enabled = await enableBiometricLock(t`Enable biometric unlock for SEDA Bot`);
         if (!enabled) {
           Alert.alert(
             Platform.OS === "ios" ? t`Face ID unavailable` : t`Biometrics unavailable`,

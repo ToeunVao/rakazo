@@ -1,11 +1,11 @@
 {
   "ios": {
-    "NSCameraUsageDescription": "SEDA AI dùng camera để bạn đính kèm ảnh vào tin nhắn gửi trợ lý.",
-    "NSPhotoLibraryUsageDescription": "SEDA AI dùng thư viện ảnh để bạn đính kèm ảnh vào tin nhắn gửi trợ lý.",
-    "NSPhotoLibraryAddUsageDescription": "SEDA AI lưu ảnh và video bạn tải từ tác phẩm vào thư viện ảnh của bạn.",
-    "NSLocalNetworkUsageDescription": "SEDA AI kết nối tới máy chủ SEDA AI tự lưu trữ trong mạng nội bộ của bạn.",
-    "NSMicrophoneUsageDescription": "SEDA AI dùng micro khi bạn trò chuyện bằng giọng nói với trợ lý.",
-    "NSSpeechRecognitionUsageDescription": "SEDA AI chuyển lời nói của bạn thành chữ khi trò chuyện bằng giọng nói.",
-    "NSFaceIDUsageDescription": "Cho phép SEDA AI dùng Face ID"
+    "NSCameraUsageDescription": "SEDA Bot dùng camera để bạn đính kèm ảnh vào tin nhắn gửi trợ lý.",
+    "NSPhotoLibraryUsageDescription": "SEDA Bot dùng thư viện ảnh để bạn đính kèm ảnh vào tin nhắn gửi trợ lý.",
+    "NSPhotoLibraryAddUsageDescription": "SEDA Bot lưu ảnh và video bạn tải từ tác phẩm vào thư viện ảnh của bạn.",
+    "NSLocalNetworkUsageDescription": "SEDA Bot kết nối tới máy chủ SEDA Bot tự lưu trữ trong mạng nội bộ của bạn.",
+    "NSMicrophoneUsageDescription": "SEDA Bot dùng micro khi bạn trò chuyện bằng giọng nói với trợ lý.",
+    "NSSpeechRecognitionUsageDescription": "SEDA Bot chuyển lời nói của bạn thành chữ khi trò chuyện bằng giọng nói.",
+    "NSFaceIDUsageDescription": "Cho phép SEDA Bot dùng Face ID"
   }
 }

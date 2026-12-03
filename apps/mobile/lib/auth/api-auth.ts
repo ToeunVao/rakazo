@@ -37,6 +37,11 @@ import {
 import { authResponseErrorText, sessionSaveErrorText } from "../api/user-error";
 import { getActiveUiLocale } from "../i18n/i18n";
 import { resumeLiveNotifications } from "../notifications/live-notifications";
+import {
+  clearEdgeAccessSession,
+  EdgeAccessRequiredError,
+  isEdgeAccessChallengeResponse,
+} from "./edge-access";
 
 async function postAuth(path: string, input: object, apiBase = currentApiBase()) {
   return fetchMobileJson<unknown>(
@@ -134,9 +139,14 @@ export type PasswordResetCapabilities = AuthCapabilities;
 export async function passwordResetCapabilities(): Promise<PasswordResetCapabilities> {
   const { response, body } = await fetchMobileJson<unknown>(
     `${currentApiBase()}/api/auth/capabilities`,
-    { headers: { origin: "rakazo://" } },
+    { headers: { origin: "rakazo://" }, redirect: "manual" },
+    null,
   );
-  if (!response.ok) throw new Error(t`Could not load sign-in options`);
+  if (isEdgeAccessChallengeResponse(response)) {
+    await clearEdgeAccessSession();
+    throw new EdgeAccessRequiredError();
+  }
+  if (!response.ok || body === null) throw new Error(t`Could not load sign-in options`);
   return authCapabilitiesSchema.or(legacyAuthCapabilitiesSchema).parse(body);
 }
 export async function requestPasswordReset(email: string, redirectTo: string): Promise<void> {
