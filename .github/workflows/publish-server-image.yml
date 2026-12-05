@@ -32,6 +32,11 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
   workflow_dispatch:
+    inputs:
+      staging_sha:
+        description: Publish only the application image for this exact commit SHA
+        type: string
+        required: false
 
 permissions:
   contents: read
@@ -133,7 +138,7 @@ jobs:
     # A Depot outage must not block deploys, so any failed Depot build rebuilds every image here.
     if: >-
       !cancelled() && github.event_name != 'pull_request' &&
-      (vars.DEPOT_PROJECT_ID == '' || contains(needs.build-depot.outputs.*, 'failed'))
+      (inputs.staging_sha != '' || vars.DEPOT_PROJECT_ID == '' || contains(needs.build-depot.outputs.*, 'failed'))
     needs: [build-depot]
     # Each architecture builds natively on its own runner and pushes by digest only.
     # No QEMU: GitHub hosts native arm64 runners, and emulated arm64 took hours for the
@@ -146,25 +151,22 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [app, updater, computer]
+        name: ${{ fromJSON(inputs.staging_sha != '' && '["app"]' || '["app","updater","computer"]') }}
         arch: [amd64, arm64]
         include:
-          # Only the updater image contains the Docker CLI; the application image stays unprivileged.
-          # The supervisor is not a separate published image: it runs from `app` on the internal network.
-          - name: app
-            dockerfile: infra/compose/Dockerfile
-            context: .
-          - name: updater
-            dockerfile: infra/updater/Dockerfile
-            context: .
-          - name: computer
-            dockerfile: infra/sandboxes/computer/Dockerfile
-            context: infra/sandboxes/computer
           - arch: amd64
             runner: ubuntu-latest
           - arch: arm64
             runner: ubuntu-24.04-arm
     steps:
+      - name: Verify staging revision
+        if: inputs.staging_sha != ''
+        env:
+          EXPECTED_SHA: ${{ inputs.staging_sha }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_SHA" = "$EXPECTED_SHA"
+          [[ "$GITHUB_REF" == refs/heads/* && "$GITHUB_REF" != refs/heads/main ]]
       - id: repo
         # Image names must be lowercase; a repository's owner or name may not be.
         run: echo "image=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
@@ -187,8 +189,8 @@ jobs:
       - id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
+          context: ${{ matrix.name == 'computer' && 'infra/sandboxes/computer' || '.' }}
+          file: ${{ fromJSON('{"app":"infra/compose/Dockerfile","updater":"infra/updater/Dockerfile","computer":"infra/sandboxes/computer/Dockerfile"}')[matrix.name] }}
           platforms: linux/${{ matrix.arch }}
           labels: ${{ steps.meta.outputs.labels }}
           # A fork can publish only to its own namespace; no credential can redirect this value.
@@ -207,6 +209,13 @@ jobs:
       - name: Check the app image ships no credentials
         if: matrix.name == 'app'
         run: bash infra/compose/check-image.sh /tmp/rootfs.tar
+      - name: Verify staging archive dependencies in the registry image
+        if: inputs.staging_sha != ''
+        env:
+          IMAGE: ${{ steps.repo.outputs.image }}/app@${{ steps.build.outputs.digest }}
+        run: |
+          set -euo pipefail
+          docker run --rm -i --network none --entrypoint node "$IMAGE" --input-type=module - < infra/compose/check-staging-archive.mjs
       - name: Record the architecture digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
@@ -223,7 +232,7 @@ jobs:
 
   build-depot:
     name: Build ${{ matrix.name }} on Depot
-    if: github.event_name != 'pull_request' && vars.DEPOT_PROJECT_ID != ''
+    if: github.event_name != 'pull_request' && inputs.staging_sha == '' && vars.DEPOT_PROJECT_ID != ''
     # Each Depot image is checked, tagged, and attested in this job without a second runner.
     # Per-image locks bound builds and protect moving tags while other CI runs independently.
     runs-on: ubuntu-latest
@@ -350,10 +359,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: app
-          - name: updater
-          - name: computer
+        name: ${{ fromJSON(inputs.staging_sha != '' && '["app"]' || '["app","updater","computer"]') }}
     steps:
       - id: repo
         # Image names must be lowercase; a repository's owner or name may not be.

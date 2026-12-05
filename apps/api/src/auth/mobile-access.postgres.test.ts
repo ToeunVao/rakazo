@@ -287,7 +287,7 @@ describe.skipIf(!databaseUrl)("mobile-access and dual-mode auth (Postgres)", () 
       );
       expect(replay.status).toBe(401);
 
-      // Expiry fails on Instance B after 61s
+      // The authorization code expires even when the JWT is still valid.
       const handoff2 = await instanceA.request(
         `https://app.example.test/api/auth/mobile-access/handoff?${query}`,
         { headers: { "cf-access-jwt-assertion": cfJwt } },
@@ -307,6 +307,41 @@ describe.skipIf(!databaseUrl)("mobile-access and dual-mode auth (Postgres)", () 
         },
       );
       expect(expired.status).toBe(401);
+      // A fresh code must also fail when only the JWT has expired.
+      const jwtExpiresAt = (Math.floor(currentMs / 1_000) + 2) * 1_000;
+      const shortLivedJwt = signCfJwt(privateKey, {
+        iss: TEAM_ISSUER,
+        aud: [AUD],
+        exp: jwtExpiresAt / 1_000,
+        sub: "pg-user",
+      });
+      const jwtHandoff = await instanceA.request(
+        `https://app.example.test/api/auth/mobile-access/handoff?${query}`,
+        { headers: { "cf-access-jwt-assertion": shortLivedJwt } },
+      );
+      expect(jwtHandoff.status).toBe(302);
+      const freshCode = new URL(jwtHandoff.headers.get("location")!).searchParams.get("code")!;
+      const freshHash = createHash("sha256").update(freshCode).digest("hex");
+      const freshRow = await runAsSystem("inspect synthetic authorization code lifetime", () =>
+        db.prisma.verification.findUniqueOrThrow({ where: { id: `mobile-access:${freshHash}` } }),
+      );
+      expect(freshRow.expiresAt.getTime()).toBeGreaterThan(jwtExpiresAt);
+
+      currentMs = jwtExpiresAt;
+      const expiredJwt = await instanceB.request(
+        "https://app.example.test/api/auth/mobile-access/exchange",
+        {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            code: freshCode,
+            code_verifier: verifier,
+            redirect_uri: REDIRECT_URI,
+          }),
+        },
+      );
+      expect(expiredJwt.status).toBe(401);
+      expect(expiredJwt.headers.get("cache-control")).toBe("no-store");
     } finally {
       await db.prisma.$disconnect();
       await db.pool.end();
