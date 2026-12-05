@@ -152,7 +152,7 @@ it("syncs the native session before the server can push", async () => {
   try {
     await vi.waitFor(() =>
       expect(resumeLiveNotifications).toHaveBeenCalledExactlyOnceWith(
-        "http://127.0.0.1:3100",
+        "https://ai.sedabuy.com",
         "fake-session",
         expect.any(String),
       ),

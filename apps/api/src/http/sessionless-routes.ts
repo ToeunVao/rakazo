@@ -25,6 +25,12 @@ export const INBOUND_DELIVERY_ROUTES = {
 export const SESSIONLESS_ROUTES: Readonly<Record<string, string>> = {
   ...INBOUND_DELIVERY_ROUTES,
   "GET /api/auth/capabilities": "public: sign-in options from configuration, no database",
+  "GET /api/auth/mobile-access/handoff":
+    "Cloudflare Access JWT (verified signature, issuer, audience, expiry); issues single-use PKCE code",
+  "GET /auth/mobile-access-handoff":
+    "Cloudflare Access JWT (verified signature, issuer, audience, expiry); issues single-use PKCE code",
+  "POST /api/auth/mobile-access/exchange":
+    "single-use PKCE authorization code + verifier; exchanges for edge access session",
   "GET /api/auth/*": "the auth library: its own credential and session checks, on account tables",
   "POST /api/auth/*": "the auth library: its own credential and session checks, on account tables",
   "GET /api/auth/scim/v2/*": "the directory's bearer token",

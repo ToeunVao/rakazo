@@ -1,0 +1,11 @@
+{
+  "ios": {
+    "NSCameraUsageDescription": "SEDA Bot ប្រើកាមេរ៉ា ដើម្បីឱ្យអ្នកអាចភ្ជាប់រូបថតទៅសារសម្រាប់បូត។",
+    "NSPhotoLibraryUsageDescription": "SEDA Bot ប្រើបណ្ណាល័យរូបភាពរបស់អ្នក ដើម្បីឱ្យអ្នកអាចភ្ជាប់រូបភាពទៅសារសម្រាប់បូត។",
+    "NSPhotoLibraryAddUsageDescription": "SEDA Bot រក្សាទុករូបថត និងវីដេអូដែលអ្នកទាញយកទៅក្នុងបណ្ណាល័យរូបភាពរបស់អ្នក។",
+    "NSLocalNetworkUsageDescription": "SEDA Bot ប្រើបណ្តាញក្នុងតំបន់សម្រាប់ការភ្ជាប់សេវាកម្មដែលបានអនុញ្ញាត។",
+    "NSMicrophoneUsageDescription": "SEDA Bot ប្រើមីក្រូហ្វូនសម្រាប់ការហៅសំឡេងជាមួយក្រុមបូត AI របស់អ្នក។",
+    "NSSpeechRecognitionUsageDescription": "SEDA Bot បម្លែងសំឡេងរបស់អ្នកទៅជាសារក្នុងអំឡុងពេលហៅសំឡេង។",
+    "NSFaceIDUsageDescription": "អនុញ្ញាតឱ្យ SEDA Bot ប្រើ Face ID ដើម្បីដោះសោគណនីរបស់អ្នក។"
+  }
+}

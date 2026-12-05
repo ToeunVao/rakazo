@@ -109,6 +109,21 @@ describe("apiProxy", () => {
     ]);
   });
 
+  it.each([
+    ["/api/auth/mobile-access/handoff?state=test", "GET"],
+    ["/auth/mobile-access-handoff?state=test", "GET"],
+    ["/api/auth/mobile-access/exchange", "POST"],
+  ])("forwards the mobile auth endpoint %s", async (path, method) => {
+    const { target } = await startApi();
+    const port = await startPreview(target);
+    const response = await fetch(`http://127.0.0.1:${port}${path}`, {
+      method,
+      headers: { "cf-access-jwt-assertion": "synthetic-token" },
+    });
+    expect(response.status).toBe(200);
+    expect(await response.json()).toMatchObject({ "cf-access-jwt-assertion": "synthetic-token" });
+  });
+
   it("appends the hop it saw to an API request's forwarded address", async () => {
     const { target } = await startApi();
     const port = await startPreview(target);

@@ -7,6 +7,7 @@ export default defineConfig({
   sourceLocale: "en",
   locales: [
     "en",
+    "km",
     "de",
     "ko",
     "tr",

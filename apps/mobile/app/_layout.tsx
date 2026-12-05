@@ -10,6 +10,7 @@ import {
   RemoteImagesContext,
 } from "@rakazo/chat-ui/native";
 import { analyticsScreen } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   DarkTheme,
   Stack,
@@ -28,6 +29,7 @@ import { Gesture, GestureDetector, GestureHandlerRootView } from "react-native-g
 import { KeyboardAvoidingView, KeyboardProvider } from "react-native-keyboard-controller";
 import Animated, { useAnimatedStyle, useSharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { BiometricGate } from "../components/auth/biometric-gate";
 import { CallCard } from "../components/calls/CallCard";
 import { IncomingCall } from "../components/calls/IncomingCall";
 import { VoicePlayerBar } from "../components/calls/voice-player-bar";
@@ -61,7 +63,14 @@ import {
 } from "../lib/api/session";
 import { loadAppearancePreference, mobileTokens } from "../lib/appearance/appearance";
 import { capTextScaling } from "../lib/appearance/text-scale";
+import { signOut } from "../lib/auth/api-auth";
 import { replaceWithSignIn } from "../lib/auth/auth-routing";
+import {
+  clearBiometricLockOnSignOut,
+  loadBiometricLockState,
+  lockSessionIfBiometricEnabled,
+  useBiometricLock,
+} from "../lib/auth/biometric-lock";
 import { useReferral } from "../lib/billing/referral";
 import { AvatarScreenFocus } from "../lib/bots/avatar-life";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
@@ -126,6 +135,9 @@ registerSessionDiskCache(clearSavedReads);
 subscribeAiConsentGranted(() => void resetRpcQueries("aiConsent/status"));
 registerSessionDiskCache((sameAccount) => {
   if (!sameAccount) return clearLastBot();
+});
+registerSessionDiskCache((sameAccount) => {
+  if (!sameAccount) return clearBiometricLockOnSignOut();
 });
 installClientUpdates();
 registerSessionDiskCache(() => void clearAppBadge());
@@ -394,10 +406,12 @@ function LayoutContent() {
 
   useEffect(() => watchForegroundUpdates(), []);
 
+  const biometric = useBiometricLock();
   useEffect(
     () =>
       subscribeAppState((state) => {
         if (state === "active") void refreshDeviceDateFormat();
+        if (state === "background") lockSessionIfBiometricEnabled();
       }),
     [],
   );
@@ -418,6 +432,10 @@ function LayoutContent() {
         trackMobileStartup("inbox", loadInboxWidth()),
       ]).catch(() => undefined),
       trackMobileStartup("language", bootstrapI18n()).catch(() => undefined),
+      bestEffort(
+        "biometric lock startup",
+        loadSessionToken().then((token) => loadBiometricLockState(Boolean(token))),
+      ),
     ])
       .then(() => {
         // The native poller stores the locale its notification copy uses, so the
@@ -470,7 +488,7 @@ function LayoutContent() {
                     >
                       <Stack.Screen
                         name="index"
-                        options={{ headerShown: false, title: "Rakazo" }}
+                        options={{ headerShown: false, title: "SEDA Bot" }}
                       />
                       <Stack.Screen
                         name="search"
@@ -681,6 +699,17 @@ function LayoutContent() {
               <MessageMenuHost />
               <MessageActionSheetHost />
               <IncomingCall />
+              {biometric.locked && pathname !== "/sign-in" ? (
+                <View style={StyleSheet.absoluteFill} pointerEvents="auto">
+                  <BiometricGate
+                    onUsePassword={() => {
+                      void bestEffort("sign out from biometric gate", signOut()).finally(() =>
+                        replaceWithSignIn(),
+                      );
+                    }}
+                  />
+                </View>
+              ) : null}
             </ThemeProvider>
           </ChatContentProviders>
         ) : (

@@ -1,4 +1,5 @@
 import { createRequire } from "node:module";
+import { basename, dirname } from "node:path";
 
 const require = createRequire(import.meta.url);
 
@@ -24,5 +25,27 @@ export async function buildPageRuntime(): Promise<string> {
   });
   const [output] = result.outputFiles;
   if (!output) throw new Error("The page runtime build produced no output.");
+  return output.text;
+}
+
+/** Build Mermaid from its module graph so the browser receives the lockfile's DOMPurify. */
+export async function buildDiagramScript(mermaidEntry: string): Promise<string> {
+  const { build } = await import("esbuild");
+  const result = await build({
+    stdin: {
+      contents: `import mermaid from ${JSON.stringify(`./${basename(mermaidEntry)}`)}; globalThis.mermaid = mermaid;`,
+      resolveDir: dirname(mermaidEntry),
+    },
+    bundle: true,
+    write: false,
+    format: "iife",
+    platform: "browser",
+    target: ["es2020", "safari15"],
+    minify: true,
+    legalComments: "eof",
+    logLevel: "silent",
+  });
+  const [output] = result.outputFiles;
+  if (!output) throw new Error("The diagram script build produced no output.");
   return output.text;
 }

@@ -8,10 +8,12 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import type { ComponentProps } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+import { LanguageGlobeButton } from "../../components/i18n/language-globe-button";
 import { OrganizationRowMenu } from "../../components/inbox/organization-menu";
 import { NativeActionButton } from "../../components/native/native-action-button";
 import { NativeSymbol } from "../../components/native/native-symbol";
+import { FLOATING_TAB_BAR_HEIGHT } from "../../components/navigation/floating-tab-bar";
 import {
   ApprovalModeRow,
   ApprovalRulesRow,
@@ -28,13 +30,11 @@ import type { MobileMe } from "../../lib/api/mobile-types";
 import { errorText } from "../../lib/api/user-error";
 import { signOut } from "../../lib/auth/api-auth";
 import { replaceWithSignIn } from "../../lib/auth/auth-routing";
-import { selfHosted, showSelfHostedSupport } from "../../lib/billing/self-hosted-support";
 import { endCallBeforeSessionEnd } from "../../lib/calls/call-session";
 import { dateLocaleForUi, useUiLocale } from "../../lib/i18n/i18n";
 import { useSideInsets } from "../../lib/layout/side-insets";
 import { native, useMobileTokens, useThemedStyles } from "../../lib/native/native";
 import { formatUpdateLabel, getAppVersionInfo } from "../../lib/platform/app-version";
-import { openWriteReview, writeReviewUrl } from "../../lib/platform/store-review";
 import { openStoreListing, useStoreUpdateAvailable } from "../../lib/platform/store-update";
 import { ACCOUNT_SETTINGS } from "../../lib/query/settings-target";
 import { useApprovalSettings } from "../../lib/settings/approval-settings";
@@ -48,7 +48,7 @@ type Icon = Pick<ComponentProps<typeof NativeSymbol>, "ios" | "android">;
 type SettingsLink = { title: string; href: Href; icon: Icon };
 
 /** The settings hub: the account, then shortcuts, settings and admin, each one row deep. */
-export default function Account() {
+export default function Account({ embedded = false }: { embedded?: boolean } = {}) {
   useRestoreSpaces();
   const sideInsets = useSideInsets();
   const { t } = useLingui();
@@ -277,13 +277,27 @@ export default function Account() {
       : []),
   ];
 
+  const insets = useSafeAreaInsets();
+
   return (
-    <SafeAreaView edges={["bottom"]} style={styles.screen}>
+    <SafeAreaView edges={embedded ? [] : ["bottom"]} style={styles.screen}>
       <ScrollView
         style={sideInsets}
-        contentContainerStyle={[styles.content, stacked && styles.compactContent]}
+        contentContainerStyle={[
+          styles.content,
+          stacked && styles.compactContent,
+          embedded && { paddingTop: Math.max(insets.top, 16) + 10 },
+        ]}
         contentInsetAdjustmentBehavior="automatic"
       >
+        {embedded ? (
+          <View style={styles.embeddedHeader}>
+            <Text accessibilityRole="header" style={styles.embeddedTitle}>
+              {t`Settings`}
+            </Text>
+            <LanguageGlobeButton />
+          </View>
+        ) : null}
         {focus === "usage" ? (
           <>
             <SettingsGroup>
@@ -432,27 +446,6 @@ export default function Account() {
             : null}
         </SettingsGroup>
 
-        {writeReviewUrl() || selfHosted() ? (
-          <SettingsGroup>
-            {selfHosted() ? (
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "heart", android: "heart-outline" })}
-                title={t`Support Rakazo`}
-                onPress={showSelfHostedSupport}
-              />
-            ) : null}
-            {writeReviewUrl() ? (
-              <SettingsRow
-                accessibilityRole="button"
-                leading={icon({ ios: "star", android: "star-outline" })}
-                title={t`Rate Rakazo`}
-                onPress={openWriteReview}
-              />
-            ) : null}
-          </SettingsGroup>
-        ) : null}
-
         <View style={styles.section}>
           <NativeActionButton
             disabled={signingOut}
@@ -468,8 +461,10 @@ export default function Account() {
           ) : null}
         </View>
 
-        <View style={styles.about}>
+        <View style={[styles.about, embedded && styles.embeddedFooter]}>
           <AppMark />
+          <Text style={styles.brandName}>SEDA Bot</Text>
+          <Text style={styles.versionLine}>{t`Bots Team by Sedabuy`}</Text>
           {versionInfo.nativeLabel || updateLabel ? (
             <View
               accessibilityLabel={versionAccessibility}
@@ -500,11 +495,34 @@ export default function Account() {
 function createAccountStyles() {
   return StyleSheet.create({
     ...createSettingsPageStyles(),
+    embeddedHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 2,
+      marginBottom: 4,
+    },
+    embeddedTitle: {
+      color: native.label,
+      fontSize: 28,
+      fontWeight: "700",
+      letterSpacing: -0.5,
+    },
     about: {
       alignItems: "center",
-      gap: 16,
+      gap: 8,
       paddingTop: 8,
       paddingBottom: 22,
+    },
+    embeddedFooter: {
+      paddingBottom: FLOATING_TAB_BAR_HEIGHT + 28,
+    },
+    brandName: {
+      color: native.label,
+      fontSize: 16,
+      fontWeight: "700",
+      letterSpacing: -0.2,
+      marginTop: 4,
     },
     versionFooter: {
       alignItems: "center",

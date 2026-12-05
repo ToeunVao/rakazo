@@ -107,6 +107,7 @@ import {
   withAuthLibraryFailures,
 } from "./auth/auth-library-failures.js";
 import { scimDirectory } from "./auth/directory-route.js";
+import { mountMobileAccessRoutes } from "./auth/mobile-access.js";
 import { requestSessions } from "./auth/request-session.js";
 import { createAuthResponseAudit } from "./auth/security-audit.js";
 import { accountLifecycleHooks } from "./auth/session-hooks.js";
@@ -764,13 +765,14 @@ async function buildApp(overrides: CreateAppOverrides): Promise<AppHandles> {
   });
   app.use("*", sendRenewedCookies);
   // Session and account replies must never be stored by a client or an HTTP cache.
-  for (const path of ["/api/auth/*", "/rpc/*"]) {
+  for (const path of ["/api/auth/*", "/auth/mobile-access-handoff", "/rpc/*"]) {
     app.use(path, async (c, next) => {
       await next();
       c.header("cache-control", "no-store");
     });
   }
   mountAuthCapabilities(app, { env, auth, email, billing });
+  mountMobileAccessRoutes(app, { prisma, ...env });
   mountAppAssociation(app, env);
   if (localEmailEmulator && env.nodeEnv === "development") {
     app.get(

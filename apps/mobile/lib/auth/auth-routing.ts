@@ -8,7 +8,7 @@ export const explicitSignInRoute = {
 } as const;
 
 export function initialAuthMode(requestedMode?: string | string[]): AuthMode {
-  return requestedMode === "in" ? "in" : "up";
+  return requestedMode === "up" ? "up" : "in";
 }
 
 /** Leaves every screen, including the settings sheet at any depth, for sign-in alone.

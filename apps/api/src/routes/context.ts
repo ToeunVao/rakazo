@@ -8,6 +8,7 @@ import {
   approvedModelCreditCatalogEntry,
   approvedModelCreditSeesImages,
   assertModelProviderAllowed,
+  autonomousAgentCatalogEntries,
   availableModelCreditOfferings,
   CHATGPT_OAUTH_PROVIDER,
   CodexCatalogCache,
@@ -167,7 +168,10 @@ export function createRouterContext(deps: RouterDeps) {
   // The scripted fixture only exists to drive the scripted runtime; a real runtime
   // cannot execute it, so it stays out of the user-facing catalog otherwise.
   const chatCatalog = async (actor: Actor, role: ModelRole = "main", reads?: CatalogReads) => {
-    const catalog = await catalogForSpace(actor, role, reads);
+    const catalog = [
+      ...(await catalogForSpace(actor, role, reads)),
+      ...autonomousAgentCatalogEntries(),
+    ];
     return deps.env.agentRuntime === "scripted" ? [...catalog, scriptedCatalogEntry] : catalog;
   };
   const catalogForSpace = async (

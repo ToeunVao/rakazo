@@ -159,7 +159,7 @@ fs.mkdirSync(stage, { recursive: true });
 for (const [source, output] of Object.values(ENTRYPOINTS)) {
   const outfile = path.join(repo, output);
   const result = await build({
-    ...serverBuildOptions(path.join(repo, source), outfile),
+    ...(await serverBuildOptions(path.join(repo, source), outfile)),
     sourcemap: false,
     write: false,
     metafile: true,

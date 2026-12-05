@@ -77,6 +77,10 @@ export interface AppEnv extends MessagingEnvironmentValues {
   passkeyAppleAppIds: string[];
   /** SHA-256 signing certificate fingerprints of Android apps that may use this domain's passkeys. */
   passkeyAndroidCertFingerprints: string[];
+  /** Optional Cloudflare Access team domain (e.g. `toeun` or `toeun.cloudflareaccess.com`) for Private mode handoff. */
+  cfAccessTeamDomain?: string;
+  /** Optional comma-separated Cloudflare Access Application Audience (AUD) tags for Private mode handoff. */
+  cfAccessAud?: string;
   privacyPolicyUrl?: string;
   apiUrl: string;
   /** The public origin outside services post webhooks to, when an ingress provider publishes one. */
@@ -315,6 +319,8 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     extraAuthOrigins: parseExtraAuthOrigins(source.RAKAZO_EXTRA_AUTH_ORIGINS),
     passkeyAppleAppIds: list(source.PASSKEY_APPLE_APP_IDS),
     passkeyAndroidCertFingerprints: androidCertFingerprints(source.PASSKEY_ANDROID_CERT_SHA256),
+    cfAccessTeamDomain: optional(source.CF_ACCESS_TEAM_DOMAIN),
+    cfAccessAud: optional(source.CF_ACCESS_AUD),
     privacyPolicyUrl: optional(source.PRIVACY_POLICY_URL),
     ...messagingEnvFromProcess(source),
     apiUrl: source.API_URL ?? "http://127.0.0.1:3100",

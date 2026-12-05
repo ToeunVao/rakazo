@@ -1,5 +1,6 @@
 import { parseServerHeaders } from "@rakazo/contracts";
 import * as SecureStore from "expo-secure-store";
+import { edgeAccessHeadersForUrl, loadEdgeAccessSession } from "../auth/edge-access";
 
 const SERVER_HEADERS_KEY = "rakazo.server_headers";
 
@@ -13,13 +14,18 @@ export function serverHeaders(apiBase: string): Record<string, string> {
 /** Headers for a request URL, only when it is on the server they were configured for. */
 export function serverHeadersForUrl(url: string, apiBase: string): Record<string, string> {
   try {
-    return new URL(url).origin === new URL(apiBase).origin ? serverHeaders(apiBase) : {};
+    if (new URL(url).origin !== new URL(apiBase).origin) return {};
+    return {
+      ...edgeAccessHeadersForUrl(url, apiBase),
+      ...serverHeaders(apiBase),
+    };
   } catch {
     return {};
   }
 }
 
 export async function loadServerHeaders(apiBase: string): Promise<void> {
+  await loadEdgeAccessSession(apiBase);
   let stored: string | null = null;
   try {
     stored = await SecureStore.getItemAsync(SERVER_HEADERS_KEY);

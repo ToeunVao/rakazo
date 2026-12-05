@@ -1,8 +1,7 @@
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { PAGE_RUNTIME_PATH } from "@rakazo/core";
-import { buildPageRuntime } from "@rakazo/page-kit/runtime-build";
+import { buildDiagramScript, buildPageRuntime } from "@rakazo/page-kit/runtime-build";
 import type { Hono } from "hono";
 
 /**
@@ -26,15 +25,22 @@ function cachedScript(load: () => Promise<Script>): () => Promise<Script> {
   };
 }
 
-const loadDiagramScript = cachedScript(async () => {
-  const { version } = require("mermaid/package.json") as { version: string };
-  const file = await readFile(require.resolve("mermaid/dist/mermaid.min.js"));
-  return {
-    body: new Uint8Array(file),
-    etag: `"mermaid-${version}"`,
-    cacheControl: "public, max-age=86400",
-  };
-});
+function revalidatedScript(source: string, name: string): Script {
+  const body = new TextEncoder().encode(source);
+  const hash = createHash("sha256").update(body).digest("base64url").slice(0, 22);
+  return { body, etag: `"${name}-${hash}"`, cacheControl: "public, no-cache" };
+}
+
+declare const __RAKAZO_DIAGRAM_SCRIPT__: string;
+
+const loadDiagramScript = cachedScript(async () =>
+  revalidatedScript(
+    typeof __RAKAZO_DIAGRAM_SCRIPT__ === "string"
+      ? __RAKAZO_DIAGRAM_SCRIPT__
+      : await buildDiagramScript(require.resolve("mermaid")),
+    "mermaid",
+  ),
+);
 
 // Built with the server bundle, so no compiler runs in production; development builds it once per
 // process. Revalidated on every use, so a page never renders with a kit older than the server that
@@ -46,9 +52,7 @@ const loadPageRuntime = cachedScript(async () => {
     typeof __RAKAZO_PAGE_RUNTIME__ === "string"
       ? __RAKAZO_PAGE_RUNTIME__
       : await buildPageRuntime();
-  const body = new TextEncoder().encode(runtime);
-  const hash = createHash("sha256").update(body).digest("base64url").slice(0, 22);
-  return { body, etag: `"page-runtime-${hash}"`, cacheControl: "public, no-cache" };
+  return revalidatedScript(runtime, "page-runtime");
 });
 
 /** Public scripts that are the same for every caller: Mermaid and the page runtime. */

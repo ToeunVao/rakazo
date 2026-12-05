@@ -8,6 +8,7 @@ import { fr } from "./locales/fr.js";
 import { he } from "./locales/he.js";
 import { hi } from "./locales/hi.js";
 import { ja } from "./locales/ja.js";
+import { km } from "./locales/km.js";
 import { ko } from "./locales/ko.js";
 import { nl } from "./locales/nl.js";
 import { pl } from "./locales/pl.js";
@@ -29,6 +30,7 @@ type PageLocale = (typeof AppLocaleSchema.options)[number];
  */
 export const PAGE_LOCALES = [
   "en",
+  "km",
   "de",
   "es",
   "fr",
@@ -49,6 +51,7 @@ export const PAGE_LOCALES = [
 
 export const PAGE_MESSAGES: Record<PageLocale, Messages> = {
   en,
+  km,
   de,
   es,
   fr,

@@ -12,8 +12,9 @@ beforeEach(() => {
 });
 
 describe("mobile authentication routing", () => {
-  it("defaults ordinary logged-out visitors to sign-up", () => {
-    expect(initialAuthMode()).toBe("up");
+  it("defaults ordinary logged-out visitors to sign-in", () => {
+    expect(initialAuthMode()).toBe("in");
+    expect(initialAuthMode("up")).toBe("up");
   });
 
   it("honors the explicit sign-in route used after logout", () => {

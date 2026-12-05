@@ -91,7 +91,7 @@ export async function probeApiBase(
     );
     if (!res.ok) {
       cancelResponseBody(res);
-      return { ok: false, error: t`That URL did not look like a Rakazo server` };
+      return { ok: false, error: t`Could not verify the SEDA Bot service` };
     }
     let body: HealthResponse;
     try {
@@ -105,11 +105,11 @@ export async function probeApiBase(
       body = {};
     }
     if (body.error || body.json?.ok !== true) {
-      return { ok: false, error: t`That URL did not look like a Rakazo server` };
+      return { ok: false, error: t`Could not verify the SEDA Bot service` };
     }
     return parsed;
   } catch {
-    return { ok: false, error: t`Could not reach that server` };
+    return { ok: false, error: t`Could not reach SEDA Bot` };
   } finally {
     clearTimeout(timer);
   }

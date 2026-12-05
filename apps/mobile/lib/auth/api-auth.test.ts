@@ -200,7 +200,7 @@ describe("mobile API sign-in and account", () => {
     await signIn("ada@example.com", "correct horse");
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:3100/api/auth/sign-in/email",
+      "https://ai.sedabuy.com/api/auth/sign-in/email",
       expect.objectContaining({
         method: "POST",
         headers: {
@@ -242,7 +242,7 @@ describe("mobile API sign-in and account", () => {
     await signUp("new@example.com", "correct horse", "New User");
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:3100/api/auth/sign-up/email",
+      "https://ai.sedabuy.com/api/auth/sign-up/email",
       expect.objectContaining({
         method: "POST",
         headers: {
@@ -268,7 +268,7 @@ describe("mobile API sign-in and account", () => {
   ])("a %s that finishes after a server change", (_name, authenticate) => {
     it.each([
       ["https://second.example.test", () => saveApiBase("https://second.example.test")],
-      ["http://127.0.0.1:3100", () => resetApiBase()],
+      ["https://ai.sedabuy.com", () => resetApiBase()],
     ])(
       "is dropped and signed out on the first server when switching to %s",
       async (next, change) => {
@@ -336,7 +336,7 @@ describe("mobile API sign-in and account", () => {
       "https://second.example.test",
       () => saveApiBase("https://second.example.test"),
     ],
-    ["resetting the server", "http://127.0.0.1:3100", () => resetApiBase()],
+    ["resetting the server", "https://ai.sedabuy.com", () => resetApiBase()],
   ])(
     "drops a sign-in that starts and finishes while %s is still being stored",
     async (_name, next, change) => {
@@ -442,11 +442,11 @@ describe("mobile API sign-in and account", () => {
     const held = deferred();
     let firstServerUp = false;
     const fetchMock = vi.fn(async (input: string, _init?: RequestInit) => {
-      if (input.startsWith("http://127.0.0.1:3100/api/auth/sign-in/")) {
+      if (input.startsWith("https://ai.sedabuy.com/api/auth/sign-in/")) {
         await held.promise;
         return jsonResponse({ token: "fake-session-first" });
       }
-      if (input.startsWith("http://127.0.0.1:3100/") && !firstServerUp)
+      if (input.startsWith("https://ai.sedabuy.com/") && !firstServerUp)
         throw new TypeError("Network request failed");
       return jsonResponse({ success: true });
     });
@@ -462,18 +462,18 @@ describe("mobile API sign-in and account", () => {
     // The first server cannot be reached, so the revocation stays recorded for it.
     await vi.waitFor(() =>
       expect(
-        fetchMock.mock.calls.some(([url]) => url === "http://127.0.0.1:3100/api/auth/sign-out"),
+        fetchMock.mock.calls.some(([url]) => url === "https://ai.sedabuy.com/api/auth/sign-out"),
       ).toBe(true),
     );
     expect(pendingSignOutRecords(storage)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "fake-session-first" },
+      { apiBase: "https://ai.sedabuy.com", token: "fake-session-first" },
     ]);
 
     firstServerUp = true;
     await flushPendingSignOut(true);
     expect(pendingSignOutRecords(storage)).toEqual([]);
     expect(fetchMock).toHaveBeenLastCalledWith(
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/api/auth/sign-out",
       expect.objectContaining({
         credentials: "omit",
         headers: expect.objectContaining({ authorization: "Bearer fake-session-first" }),
@@ -494,7 +494,7 @@ describe("mobile API sign-in and account", () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       1,
-      "http://127.0.0.1:3100/api/auth/email-otp/send-verification-otp",
+      "https://ai.sedabuy.com/api/auth/email-otp/send-verification-otp",
       expect.objectContaining({
         method: "POST",
         headers: {
@@ -508,7 +508,7 @@ describe("mobile API sign-in and account", () => {
     );
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      "http://127.0.0.1:3100/api/auth/sign-in/email-otp",
+      "https://ai.sedabuy.com/api/auth/sign-in/email-otp",
       expect.objectContaining({
         method: "POST",
         headers: {
@@ -533,7 +533,7 @@ describe("mobile API sign-in and account", () => {
 
     await expect(signInWithCode("ada@example.test", "000000")).rejects.toThrow(message);
     expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:3100/api/auth/sign-in/email-otp",
+      "https://ai.sedabuy.com/api/auth/sign-in/email-otp",
       expect.objectContaining({
         body: JSON.stringify({ email: "ada@example.test", otp: "000000" }),
       }),
@@ -565,7 +565,7 @@ describe("mobile API sign-in and account", () => {
 
     expect(fetchMock).toHaveBeenNthCalledWith(
       2,
-      "http://127.0.0.1:3100/api/auth/request-password-reset",
+      "https://ai.sedabuy.com/api/auth/request-password-reset",
       expect.objectContaining({
         method: "POST",
         body: JSON.stringify({
@@ -710,7 +710,7 @@ describe("mobile API sign-in and account", () => {
     await changePassword("old-password", "new-password");
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:3100/api/auth/change-password",
+      "https://ai.sedabuy.com/api/auth/change-password",
       expect.objectContaining({
         headers: expect.objectContaining({ authorization: "Bearer session-token" }),
         body: JSON.stringify({
@@ -737,7 +737,7 @@ describe("mobile API sign-in and account", () => {
 
     expect(SecureStore.setItemAsync).toHaveBeenCalledWith("rakazo.session_token", "rotated-token");
     expect(resumeLiveNotifications).toHaveBeenCalledWith(
-      "http://127.0.0.1:3100",
+      "https://ai.sedabuy.com",
       "rotated-token",
       "space-default",
     );
@@ -991,7 +991,7 @@ describe("mobile API sign-in and account", () => {
     );
 
     expect(resumeLiveNotifications).toHaveBeenCalledWith(
-      "http://127.0.0.1:3100",
+      "https://ai.sedabuy.com",
       "rotated-token",
       "space-default",
     );
@@ -1015,7 +1015,7 @@ describe("mobile API sign-in and account", () => {
       await pending;
 
       expect(fetchMock).toHaveBeenCalledWith(
-        "http://127.0.0.1:3100/api/auth/change-password",
+        "https://ai.sedabuy.com/api/auth/change-password",
         expect.objectContaining({
           headers: expect.objectContaining({ authorization: "Bearer session-token" }),
         }),
@@ -1043,7 +1043,7 @@ describe("mobile API sign-in and account", () => {
     await changePassword("old-password", "new-password");
 
     expect(fetchMock).toHaveBeenCalledWith(
-      "http://127.0.0.1:3100/api/auth/change-password",
+      "https://ai.sedabuy.com/api/auth/change-password",
       expect.objectContaining({
         headers: expect.objectContaining({ authorization: "Bearer session-token" }),
       }),
@@ -1063,7 +1063,7 @@ describe("mobile API sign-in and account", () => {
 
     expect(selectedSpaceId()).toBe("space-default");
     expect(resumeLiveNotifications).toHaveBeenCalledWith(
-      "http://127.0.0.1:3100",
+      "https://ai.sedabuy.com",
       "session-token",
       "space-default",
     );
@@ -1159,7 +1159,7 @@ describe("mobile API sign-in and account", () => {
     expect(store.has("rakazo.session_token")).toBe(false);
     // The old server keeps the session and the push registration until the revocation lands.
     expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+      { apiBase: "https://ai.sedabuy.com", token: "session-token" },
     ]);
   });
 
@@ -1233,7 +1233,7 @@ describe("mobile API sign-in and account", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(store.has("rakazo.session_token")).toBe(false);
     expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+      { apiBase: "https://ai.sedabuy.com", token: "session-token" },
     ]);
 
     // The visible sign-out does not wait for the delivery: it resolves while the
@@ -1243,10 +1243,10 @@ describe("mobile API sign-in and account", () => {
 
     // The request timed out; the record stays for the next connectivity window.
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/api/auth/sign-out",
     ]);
     expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+      { apiBase: "https://ai.sedabuy.com", token: "session-token" },
     ]);
   });
 
@@ -1273,12 +1273,12 @@ describe("mobile API sign-in and account", () => {
 
       await vi.waitFor(() =>
         expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
-          "http://127.0.0.1:3100/api/auth/sign-out",
-          ...(status === 200 ? [] : ["http://127.0.0.1:3100/api/auth/sign-out"]),
+          "https://ai.sedabuy.com/api/auth/sign-out",
+          ...(status === 200 ? [] : ["https://ai.sedabuy.com/api/auth/sign-out"]),
         ]),
       );
       expect(pendingSignOutRecords(store)).toEqual(
-        status === 200 ? [] : [{ apiBase: "http://127.0.0.1:3100", token: "session-token" }],
+        status === 200 ? [] : [{ apiBase: "https://ai.sedabuy.com", token: "session-token" }],
       );
     },
   );
@@ -1302,7 +1302,7 @@ describe("mobile API sign-in and account", () => {
     await signOut();
     await vi.waitFor(() =>
       expect(pendingSignOutRecords(store)).toEqual([
-        { apiBase: "http://127.0.0.1:3100", token: "token-a" },
+        { apiBase: "https://ai.sedabuy.com", token: "token-a" },
       ]),
     );
 
@@ -1332,7 +1332,7 @@ describe("mobile API sign-in and account", () => {
         "rakazo.pending_sign_out",
         JSON.stringify([
           {
-            apiBase: "http://127.0.0.1:3100",
+            apiBase: "https://ai.sedabuy.com",
             token: "session-token",
             headers: {},
             recordedAt: Date.now(),
@@ -1359,11 +1359,11 @@ describe("mobile API sign-in and account", () => {
     await flushing;
 
     expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/api/auth/sign-out",
     ]);
     // The sign-out re-recorded its revocation; a later pass delivers it once more.
     expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+      { apiBase: "https://ai.sedabuy.com", token: "session-token" },
     ]);
   });
 
@@ -1383,7 +1383,7 @@ describe("mobile API sign-in and account", () => {
     // revocation still reaches the server.
     await vi.waitFor(() =>
       expect(fetchMock.mock.calls.map(([url]) => String(url))).toEqual([
-        "http://127.0.0.1:3100/api/auth/sign-out",
+        "https://ai.sedabuy.com/api/auth/sign-out",
       ]),
     );
     expect(store.has("rakazo.session_token")).toBe(false);
@@ -1408,12 +1408,12 @@ describe("mobile API sign-in and account", () => {
     expect(fetchMock).not.toHaveBeenCalled();
     // The record stays, and the settled wait lets the next pass deliver it.
     expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+      { apiBase: "https://ai.sedabuy.com", token: "session-token" },
     ]);
 
     await flushPendingSignOut(true);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/api/auth/sign-out",
     ]);
     expect(pendingSignOutRecords(store)).toEqual([]);
   });
@@ -1435,7 +1435,7 @@ describe("mobile API sign-in and account", () => {
     await flushPendingSignOut(true);
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/api/auth/sign-out",
     ]);
     expect(pendingSignOutRecords(store)).toEqual([]);
   });
@@ -1456,8 +1456,8 @@ describe("mobile API sign-in and account", () => {
     await flushPendingSignOut(true);
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/rpc/bots/list",
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/rpc/bots/list",
+      "https://ai.sedabuy.com/api/auth/sign-out",
     ]);
     const [, revocationInit] = fetchMock.mock.calls[1] as [string, RequestInit];
     expect(revocationInit.headers).toMatchObject({ authorization: "Bearer session-token" });
@@ -1467,7 +1467,7 @@ describe("mobile API sign-in and account", () => {
   it("retries a stored revocation on an answered request after the launch could not read it", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     const record = {
-      apiBase: "http://127.0.0.1:3100",
+      apiBase: "https://ai.sedabuy.com",
       token: "token-a",
       headers: {},
       recordedAt: Date.now(),
@@ -1553,7 +1553,7 @@ describe("mobile API sign-in and account", () => {
     await flushPendingSignOut(true);
     expect(pendingSignOutRecords(store)).toEqual([
       { apiBase: "https://second-server.example", token: "token-b" },
-      { apiBase: "http://127.0.0.1:3100", token: "token-a" },
+      { apiBase: "https://ai.sedabuy.com", token: "token-a" },
     ]);
 
     const fetchMock = vi.fn<typeof globalThis.fetch>(async () => jsonResponse({}));
@@ -1561,7 +1561,7 @@ describe("mobile API sign-in and account", () => {
     await flushPendingSignOut(true);
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
       "https://second-server.example/api/auth/sign-out",
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/api/auth/sign-out",
     ]);
     expect(pendingSignOutRecords(store)).toEqual([]);
     await resetApiBase();
@@ -1600,7 +1600,7 @@ describe("mobile API sign-in and account", () => {
     await delivering;
 
     expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "token-b" },
+      { apiBase: "https://ai.sedabuy.com", token: "token-b" },
     ]);
     await resetApiBase();
   });
@@ -1621,7 +1621,7 @@ describe("mobile API sign-in and account", () => {
 
     await signOut();
     expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+      { apiBase: "https://ai.sedabuy.com", token: "session-token" },
     ]);
   });
 
@@ -1656,7 +1656,7 @@ describe("mobile API sign-in and account", () => {
     await flushing;
 
     expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+      { apiBase: "https://ai.sedabuy.com", token: "session-token" },
     ]);
     const fetchMock = vi.fn<typeof globalThis.fetch>(async () => jsonResponse({}));
     vi.stubGlobal("fetch", fetchMock);
@@ -1664,7 +1664,7 @@ describe("mobile API sign-in and account", () => {
 
     // The sign-out's own background delivery may also reach this mock first.
     expect(fetchMock.mock.calls.slice(-1).map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/api/auth/sign-out",
     ]);
     expect(pendingSignOutRecords(store)).toEqual([]);
   });
@@ -1676,7 +1676,7 @@ describe("mobile API sign-in and account", () => {
       const response = new Response("<html>Sign in</html>", { status });
       Object.defineProperties(response, {
         redirected: { value: true },
-        url: { value: "http://127.0.0.1:3100/login" },
+        url: { value: "https://ai.sedabuy.com/login" },
       });
       return response;
     });
@@ -1737,7 +1737,7 @@ describe("mobile API sign-in and account", () => {
     await signOut();
 
     expect(pendingSignOutRecords(store)).toEqual([
-      { apiBase: "http://127.0.0.1:3100", token: "session-token" },
+      { apiBase: "https://ai.sedabuy.com", token: "session-token" },
     ]);
     vi.stubGlobal(
       "fetch",
@@ -1871,7 +1871,7 @@ describe("mobile API sign-in and account", () => {
     await flushPendingSignOut(true);
 
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/api/auth/sign-out",
     ]);
     for (const [, init] of fetchMock.mock.calls as [string, RequestInit][]) {
       expect(init.redirect).toBe("error");
@@ -1912,7 +1912,7 @@ describe("mobile API sign-in and account", () => {
 
   it("resolves a dying server switch's record at launch", async () => {
     const provisional = (token: string) => ({
-      apiBase: "http://127.0.0.1:3100",
+      apiBase: "https://ai.sedabuy.com",
       token,
       headers: {},
       recordedAt: Date.now(),
@@ -1944,7 +1944,7 @@ describe("mobile API sign-in and account", () => {
     await loadApiBase();
     await flushPendingSignOut(true);
     expect(deliverFetch.mock.calls.map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/api/auth/sign-out",
+      "https://ai.sedabuy.com/api/auth/sign-out",
     ]);
     expect(pendingSignOutRecords(committed)).toEqual([]);
     await resetApiBase();
@@ -1960,7 +1960,7 @@ describe("mobile API sign-in and account", () => {
     // Deleting the user removes the push rows on the server; unregistering first would
     // drop this device's notifications whenever the deletion fails.
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/api/auth/delete-user",
+      "https://ai.sedabuy.com/api/auth/delete-user",
     ]);
   });
 
@@ -1976,7 +1976,7 @@ describe("mobile API sign-in and account", () => {
     // A wrong password must not leave this device without notifications or incoming
     // calls; the server still knows the registration until the account is gone for real.
     expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
-      "http://127.0.0.1:3100/api/auth/delete-user",
+      "https://ai.sedabuy.com/api/auth/delete-user",
     ]);
     expect(SecureStore.deleteItemAsync).not.toHaveBeenCalledWith("rakazo.session_token");
   });
@@ -2106,7 +2106,7 @@ it("sends the deletion-code request with a JSON body", async () => {
   await requestAccountDeletionCode();
 
   const [url, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
-  expect(url).toBe("http://127.0.0.1:3100/api/auth/request-account-deletion");
+  expect(url).toBe("https://ai.sedabuy.com/api/auth/request-account-deletion");
   expect(init.headers).toMatchObject({ "content-type": "application/json" });
   expect(init.body).toBe("{}");
 });

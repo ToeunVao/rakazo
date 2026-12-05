@@ -59,6 +59,7 @@ describe("activateUiLocale", () => {
       he: async () => ({ messages: { Settings: "הגדרות" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
+      km: async () => ({ messages: { Settings: "ការកំណត់" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
@@ -115,6 +116,9 @@ describe("activateUiLocale", () => {
       ja: async () => {
         throw new Error("ja missing");
       },
+      km: async () => {
+        throw new Error("km missing");
+      },
       pl: async () => {
         throw new Error("pl missing");
       },
@@ -149,6 +153,7 @@ describe("activateUiLocale", () => {
       he: async () => ({ messages: { Settings: "הגדרות" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
+      km: async () => ({ messages: { Settings: "ការកំណត់" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
@@ -182,6 +187,7 @@ describe("activateUiLocale", () => {
       he: async () => ({ messages: { Settings: "הגדרות" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
+      km: async () => ({ messages: { Settings: "ការកំណត់" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
@@ -220,6 +226,7 @@ describe("activateUiLocale", () => {
       he: async () => ({ messages: { Settings: "הגדרות" } }),
       nl: async () => ({ messages: { Settings: "Instellingen" } }),
       ja: async () => ({ messages: { Settings: "設定" } }),
+      km: async () => ({ messages: { Settings: "ការកំណត់" } }),
       pl: async () => ({ messages: { Settings: "Ustawienia" } }),
       th: async () => ({ messages: { Settings: "การตั้งค่า" } }),
       vi: async () => ({ messages: { Settings: "Cài đặt" } }),
