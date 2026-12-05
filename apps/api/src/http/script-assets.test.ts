@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import { DIAGRAM_SCRIPT_PATH, mountScriptAssets } from "./script-assets.js";
 
 vi.mock(import("@rakazo/page-kit/runtime-build"), async (actual) => ({
+  buildDiagramScript: (await actual()).buildDiagramScript,
   buildPageRuntime: vi.fn((await actual()).buildPageRuntime),
 }));
 
@@ -23,12 +24,7 @@ describe("script asset routes", () => {
 
   it.each([
     // The IIFE build defines a global the WebView document reads.
-    [
-      DIAGRAM_SCRIPT_PATH,
-      "public, max-age=86400",
-      /^"mermaid-\d+\.\d+\.\d+"$/,
-      'globalThis["mermaid"]',
-    ],
+    [DIAGRAM_SCRIPT_PATH, "public, no-cache", /^"mermaid-[\w-]{22}"$/, "globalThis.mermaid"],
     [PAGE_RUNTIME_PATH, "public, no-cache", /^"page-runtime-[\w-]{22}"$/, "RakazoPage"],
   ])("serves %s as a cacheable public script", async (path, cacheControl, etag, global) => {
     const response = await app.request(path);
@@ -39,6 +35,14 @@ describe("script asset routes", () => {
     expect(response.headers.get("etag")).toMatch(etag);
     const body = await response.text();
     expect(body).toContain(global);
+  });
+
+  it("serves Mermaid with the patched DOMPurify instead of the upstream prebuilt copy", async () => {
+    const response = await app.request(DIAGRAM_SCRIPT_PATH);
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(body).toMatch(/DOMPurify 3\.5\.0\b/);
+    expect(body).not.toMatch(/DOMPurify 3\.4\.12\b/);
   });
 
   it("builds a page runtime that can be inlined in a script element", async () => {
