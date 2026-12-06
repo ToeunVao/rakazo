@@ -62,7 +62,9 @@ function McpServerScreen({ id }: { id: string }) {
   const assignments = useScreenQuery(assignmentsRead, { onForeground: false });
   const oauthClientsQuery = useScreenQuery(oauthClientsRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
-  const savedClients = Array.isArray(oauthClientsQuery.data) ? oauthClientsQuery.data : [];
+  // An API without saved OAuth clients fails this read; the screen works on without them.
+  const savedClientsSupported = Array.isArray(oauthClientsQuery.data);
+  const savedClients = oauthClientsQuery.data ?? [];
   // An older API leaves `manageable` out, and every server it lists is the member's own.
   const manageable = server?.manageable !== false;
   const personal = Boolean(server && !server.organization);
@@ -140,8 +142,7 @@ function McpServerScreen({ id }: { id: string }) {
   useEffect(() => {
     if (gone) router.back();
   }, [gone, router]);
-  const loadFailure =
-    servers.error ?? botsQuery.error ?? assignments.error ?? oauthClientsQuery.error;
+  const loadFailure = servers.error ?? botsQuery.error ?? assignments.error;
   const error = save.error
     ? saveFailure(save.error)
     : test.error
@@ -424,7 +425,7 @@ function McpServerScreen({ id }: { id: string }) {
                         onChangeText={(oauthParams) => edit({ oauthParams })}
                       />
                     ) : null}
-                    {personal && draft.oauthClientId.trim() ? (
+                    {personal && savedClientsSupported && draft.oauthClientId.trim() ? (
                       <SettingsSwitch
                         key="save-oauth-client"
                         label={t`Save for other servers`}
@@ -433,7 +434,10 @@ function McpServerScreen({ id }: { id: string }) {
                         onChange={(saveOAuthClient) => edit({ saveOAuthClient })}
                       />
                     ) : null}
-                    {personal && draft.oauthClientId.trim() && draft.saveOAuthClient ? (
+                    {personal &&
+                    savedClientsSupported &&
+                    draft.oauthClientId.trim() &&
+                    draft.saveOAuthClient ? (
                       <SettingsInputRow
                         key="oauth-client-name"
                         accessibilityLabel={t`Credential name`}

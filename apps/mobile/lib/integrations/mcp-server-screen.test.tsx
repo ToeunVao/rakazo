@@ -625,3 +625,18 @@ it("creates a saved OAuth client when Save for other servers is enabled", async 
     ],
   ]);
 });
+
+it("keeps working against an API without saved OAuth clients", async () => {
+  const read = vi.mocked(rpc).getMockImplementation();
+  vi.mocked(rpc).mockImplementation(((path: string, ...rest: unknown[]) =>
+    path === "mcp/oauthClients/list"
+      ? Promise.reject(new Error("Not found"))
+      : read?.(path as never, ...(rest as []))) as never);
+  await render();
+  expect(container.textContent).not.toContain("Could not load MCP servers");
+  expect(container.textContent).not.toContain("Retry");
+  await tap("Advanced: In use");
+  await type("OAuth client ID (optional)", "client-placeholder");
+  expect(container.textContent).not.toContain("Save for other servers");
+  expect(await save()).toBe(true);
+});
