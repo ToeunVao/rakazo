@@ -18,6 +18,7 @@ import {
   signIn,
   signInWithCode,
 } from "./api-auth";
+import { EdgeAccessRequiredError, startEdgeAccessSignIn } from "./edge-access";
 import { passkeysAvailable, signInWithPasskey } from "./passkey";
 import { continueWithSso } from "./sso";
 
@@ -164,6 +165,19 @@ vi.mock("expo-secure-store", () => ({
   setItemAsync: vi.fn(async () => undefined),
   deleteItemAsync: vi.fn(async () => undefined),
 }));
+vi.mock("expo-crypto", () => ({
+  CryptoDigestAlgorithm: { SHA256: "SHA-256" },
+  CryptoEncoding: { BASE64: "base64", HEX: "hex" },
+  getRandomBytesAsync: vi.fn(async (n: number) => new Uint8Array(n)),
+  digestStringAsync: vi.fn(async () => "digest"),
+}));
+vi.mock("./edge-access", async (original) => {
+  const actual = await original<typeof import("./edge-access")>();
+  return {
+    ...actual,
+    startEdgeAccessSignIn: vi.fn(async () => false),
+  };
+});
 vi.mock("./biometric-lock", () => ({
   isBiometricHardwareAvailable: () => false,
   getBiometricLockSnapshot: () => ({
@@ -403,4 +417,30 @@ it("redirects straight to the workspace when an active session already exists", 
   vi.mocked(loadSessionToken).mockResolvedValue("valid-session-token");
   await render();
   expect(route.redirect).toHaveBeenCalledWith("/");
+});
+
+it("shows loading state, prevents duplicate taps, surfaces failure feedback, and retries on Verify access", async () => {
+  vi.mocked(passwordResetCapabilities).mockRejectedValueOnce(new EdgeAccessRequiredError());
+  const firstAttempt = deferred<boolean>();
+  vi.mocked(startEdgeAccessSignIn).mockReturnValueOnce(firstAttempt.promise);
+  await render();
+
+  const verifyBtn = button("Verify access")!;
+  expect(verifyBtn).toBeDefined();
+  expect(host.textContent).not.toContain("https://ai.sedabuy.com");
+
+  await act(async () => verifyBtn.click());
+  await act(async () => verifyBtn.click());
+  expect(startEdgeAccessSignIn).toHaveBeenCalledTimes(1);
+  expect(host.textContent).toContain("Opening secure sign-in…");
+  expect(host.querySelector('[role="progressbar"]')).not.toBeNull();
+
+  await act(async () => firstAttempt.resolve(false));
+  expect(host.textContent).toContain("Access verification did not complete. Please try again.");
+
+  vi.mocked(startEdgeAccessSignIn).mockResolvedValueOnce(true);
+  vi.mocked(passwordResetCapabilities).mockResolvedValueOnce(capabilities);
+  await press("Verify access");
+  expect(startEdgeAccessSignIn).toHaveBeenCalledTimes(2);
+  expect(input("Email address")).not.toBeNull();
 });

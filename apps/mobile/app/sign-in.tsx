@@ -92,9 +92,9 @@ export default function SignIn() {
   const [reset, setReset] = useState<PasswordResetCapabilities | null>(null);
   const [capabilityError, setCapabilityError] = useState(false);
   const [edgeAccessRequired, setEdgeAccessRequired] = useState(false);
-  const [edgePending, setEdgePending] = useState(false);
+  const [verifyingAccess, setVerifyingAccess] = useState(false);
   const [edgeFailed, setEdgeFailed] = useState(false);
-  const edgePendingRef = useRef(false);
+  const verifyingAccessRef = useRef(false);
   const [capabilityAttempt, setCapabilityAttempt] = useState(0);
   const [resetSent, setResetSent] = useState(false);
   const [code, setCode] = useState("");
@@ -398,12 +398,12 @@ export default function SignIn() {
                       </Text>
                       <Pressable
                         accessibilityRole="button"
-                        disabled={edgePending}
-                        accessibilityState={{ disabled: edgePending, busy: edgePending }}
+                        disabled={verifyingAccess}
+                        accessibilityState={{ disabled: verifyingAccess, busy: verifyingAccess }}
                         onPress={() => {
-                          if (edgePendingRef.current) return;
-                          edgePendingRef.current = true;
-                          setEdgePending(true);
+                          if (verifyingAccessRef.current) return;
+                          verifyingAccessRef.current = true;
+                          setVerifyingAccess(true);
                           setEdgeFailed(false);
                           void (async () => {
                             try {
@@ -413,25 +413,39 @@ export default function SignIn() {
                             } catch {
                               setEdgeFailed(true);
                             } finally {
-                              edgePendingRef.current = false;
-                              setEdgePending(false);
+                              verifyingAccessRef.current = false;
+                              setVerifyingAccess(false);
                             }
                           })();
                         }}
                         style={[styles.primaryButton, { backgroundColor: brand.accentFill }]}
                       >
-                        <Text style={[styles.primaryButtonText, { color: brand.accentForeground }]}>
-                          {edgePending ? t`Opening secure sign-in…` : t`Verify access`}
-                        </Text>
+                        <View style={styles.edgeButtonContent}>
+                          {verifyingAccess ? (
+                            <ActivityIndicator
+                              size="small"
+                              color={brand.accentForeground}
+                              accessibilityLabel={t`Loading…`}
+                            />
+                          ) : null}
+                          <Text
+                            style={[styles.primaryButtonText, { color: brand.accentForeground }]}
+                          >
+                            {verifyingAccess ? t`Opening secure sign-in…` : t`Verify access`}
+                          </Text>
+                        </View>
                       </Pressable>
                       {edgeFailed && (
-                        <Text accessibilityRole="alert" style={[styles.errorText, { color: tokens.destructive }]}>
+                        <Text
+                          accessibilityRole="alert"
+                          style={[styles.errorText, { color: tokens.destructive }]}
+                        >
                           {t`Access verification did not complete. Please try again.`}
                         </Text>
                       )}
                       <Pressable
                         accessibilityRole="button"
-                        disabled={edgePending}
+                        disabled={verifyingAccess}
                         onPress={() => {
                           hapticSelection();
                           setEdgeFailed(false);
@@ -892,6 +906,12 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 20,
+  },
+  edgeButtonContent: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
   },
   primaryButtonText: {
     fontSize: 16,
