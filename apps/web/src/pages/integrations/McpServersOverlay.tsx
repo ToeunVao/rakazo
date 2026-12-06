@@ -139,13 +139,18 @@ export function McpServersOverlay({
   const savedClients = oauthClientsQuery.data ?? [];
   const spaceCount = useOwnSpaces().length;
   const { organizations, activeOrganizationId } = useOrganizations();
-  // The organization of the Space this overlay saves to, not the one another tab selected. A
-  // shell bound to no Space acts in the one the server pins, which `me` names.
-  const me = useQuery({ ...queries.me.queryOptions(), enabled: boundSpaceId === null }).data;
+  // The organization of the Space this overlay saves to, not the one another tab selected. An
+  // overlay that follows the selection, or a shell bound to no Space, acts in the Space the
+  // server resolves, which `me` names.
+  const me = useQuery({
+    ...queries.me.queryOptions(),
+    enabled: typeof boundSpaceId !== "string",
+  }).data;
+  const actingSpaceId = boundSpaceId ?? me?.spaceId;
   const organization =
     boundSpaceId === undefined
       ? organizations.find((candidate) => candidate.id === activeOrganizationId)
-      : organizationOfSpace(organizations, boundSpaceId ?? me?.spaceId);
+      : organizationOfSpace(organizations, actingSpaceId);
   const organizationName = connectionSharingOrganization(organization);
   const bots = useMemo(
     () => (botsQuery.data ?? []).filter((bot) => !bot.archivedAt),
@@ -565,7 +570,7 @@ export function McpServersOverlay({
                 <DropdownMenuItem onClick={() => startEditing(server)}>
                   <Trans>Edit</Trans>
                 </DropdownMenuItem>
-                {mcpServerTakesAccounts(server, boundSpaceId ?? me?.spaceId) ? (
+                {mcpServerTakesAccounts(server, actingSpaceId) ? (
                   <DropdownMenuItem onClick={() => startAddingAccount(server)}>
                     <Trans>Add account</Trans>
                   </DropdownMenuItem>

@@ -260,6 +260,7 @@ beforeEach(() => {
   oauthClientMocks.remove.mockReset();
   access.bots.mockReset().mockResolvedValue([]);
   organizations.current = { organizations: [], activeOrganizationId: null };
+  api.me.mockReset().mockResolvedValue({ spaceId: "space_1" });
 });
 
 function overlay(editServerId?: string, stdioEnabled = true) {
@@ -289,6 +290,7 @@ function oauthServer(id: string) {
   return {
     id,
     name: id,
+    spaceId: "space_1",
     transport: "streamable_http",
     endpoint: "https://provider.example.com/mcp",
     oauthStatus: "connected",

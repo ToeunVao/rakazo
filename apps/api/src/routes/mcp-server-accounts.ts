@@ -9,10 +9,13 @@ import {
   isUniqueViolation,
   lockOwner,
   personalOrOrganizationItemIn,
+  runAsSystemInTransaction,
   spaceAvailability,
 } from "@rakazo/db";
 import { withNewMcpOAuthClient } from "../integrations/mcp-oauth-clients.js";
 import type { RouterContext } from "./context.js";
+
+const ACCOUNT_COPY_REASON = "copy the member's own bots and tool rules to their new MCP account";
 
 /** The parent's slug shortened to make room for the label's, so the two never collide: a label
  * with no Latin letters still derives a slug of its own. */
@@ -22,7 +25,8 @@ export function accountSlug(parentSlug: string, label: string): string {
 }
 
 /** The member's approval rules for the parent's tools, in every Space and account-wide, also
- * cover the account's tools of the same name, so a confirmation they asked for still applies. */
+ * cover the account's tools of the same name, so a confirmation they asked for still applies.
+ * Only the stricter ones: an "always allow" was given for the parent's sign-in, not this one's. */
 async function copyToolRules(
   tx: Prisma.TransactionClient,
   userId: string,
@@ -38,13 +42,14 @@ async function copyToolRules(
         matchValue: mcpToolName(slug, rule.matchValue.slice(prefix.length)),
       }));
   const select = { effect: true, matchKind: true, matchValue: true } as const;
+  const stricter = { matchKind: "tool", effect: { not: "always_allow" } } as const;
   const [spaceRules, accountRules] = await Promise.all([
     tx.actionApprovalRule.findMany({
-      where: { createdByUserId: userId, matchKind: "tool" },
+      where: { createdByUserId: userId, ...stricter },
       select: { ...select, spaceId: true, createdByUserId: true },
     }),
     tx.userActionApprovalRule.findMany({
-      where: { userId, matchKind: "tool" },
+      where: { userId, ...stricter },
       select: { ...select, userId: true },
     }),
   ]);
@@ -125,22 +130,26 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
               accountOfId: current.id,
             },
           );
-          if (!current.allBots) {
-            const assignments = await tx.botMcpServer.findMany({
-              where: { userId: actor.userId, serverId: current.id, bot: { archivedAt: null } },
-              select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
-            });
-            await tx.botMcpServer.createMany({
-              data: assignments.map((assignment) => ({
-                ...assignment,
-                allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
-                userId: actor.userId,
-                serverId: row.id,
-              })),
-              skipDuplicates: true,
-            });
-          }
-          await copyToolRules(tx, actor.userId, current.slug, row.slug);
+          // The account reaches every Space its parent does, so the member's own bots and
+          // rules there come along, not just the ones this Space's row security shows.
+          await runAsSystemInTransaction(tx, ACCOUNT_COPY_REASON, async () => {
+            if (!current.allBots) {
+              const assignments = await tx.botMcpServer.findMany({
+                where: { userId: actor.userId, serverId: current.id, bot: { archivedAt: null } },
+                select: { spaceId: true, botId: true, allowAllTools: true, allowedTools: true },
+              });
+              await tx.botMcpServer.createMany({
+                data: assignments.map((assignment) => ({
+                  ...assignment,
+                  allowedTools: assignment.allowedTools as Prisma.InputJsonValue,
+                  userId: actor.userId,
+                  serverId: row.id,
+                })),
+                skipDuplicates: true,
+              });
+            }
+            await copyToolRules(tx, actor.userId, current.slug, row.slug);
+          });
           return row;
         }),
       );

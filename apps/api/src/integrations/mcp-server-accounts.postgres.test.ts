@@ -198,4 +198,93 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       const team = await rpc.mcp.servers.addAccount({ id: drive.id, name: "Team" });
       expect(team).toMatchObject({ accountOfId: drive.id, enabled: false });
     }));
+
+  it("brings the member's bots and stricter rules from every Space, never a standing allow", async () => {
+    const otherSpaceId = `mcp-accounts-other-space-${suffix}`;
+    const calendar = await runAsTenant(actor, () =>
+      client().mcp.servers.create({
+        slug: "calendar",
+        name: "Calendar",
+        transport: "streamable_http",
+        endpoint: "https://calendar.example.test/mcp",
+        headers: {},
+      }),
+    );
+    // The server reaches another Space, where the member has a bot on it and rules for it.
+    await runAsSystem("mcp accounts fixture", async () => {
+      await prisma.space.create({
+        data: { id: otherSpaceId, organizationId, name: "Ops", createdByUserId: actor.userId },
+      });
+      const opsBot = await prisma.bot.create({
+        data: { spaceId: otherSpaceId, userId: actor.userId, name: "Ops", color: "blue" },
+      });
+      await prisma.mcpServer.update({ where: { id: calendar.id }, data: { allBots: false } });
+      await prisma.botMcpServer.create({
+        data: {
+          spaceId: otherSpaceId,
+          botId: opsBot.id,
+          serverId: calendar.id,
+          userId: actor.userId,
+        },
+      });
+      const rule = (spaceId: string, effect: string, tool: string) => ({
+        spaceId,
+        createdByUserId: actor.userId,
+        effect,
+        matchKind: "tool",
+        matchValue: `mcp__calendar__${tool}`,
+      });
+      await prisma.actionApprovalRule.createMany({
+        data: [
+          rule(otherSpaceId, "require_approval", "create_event"),
+          rule(otherSpaceId, "always_allow", "list_events"),
+          rule(actor.spaceId, "always_allow", "delete_event"),
+        ],
+      });
+      await prisma.userActionApprovalRule.createMany({
+        data: [
+          {
+            userId: actor.userId,
+            effect: "deny",
+            matchKind: "tool",
+            matchValue: "mcp__calendar__share",
+          },
+          {
+            userId: actor.userId,
+            effect: "always_allow",
+            matchKind: "tool",
+            matchValue: "mcp__calendar__invite",
+          },
+        ],
+      });
+    });
+
+    const team = await runAsTenant(actor, () =>
+      client().mcp.servers.addAccount({ id: calendar.id, name: "Team" }),
+    );
+
+    await runAsSystem("mcp accounts fixture", async () => {
+      const assigned = await prisma.botMcpServer.findMany({ where: { serverId: team.id } });
+      expect(assigned).toMatchObject([{ spaceId: otherSpaceId }]);
+      const spaceRules = await prisma.actionApprovalRule.findMany({
+        where: {
+          createdByUserId: actor.userId,
+          matchValue: { startsWith: "mcp__calendar-team__" },
+        },
+        select: { spaceId: true, effect: true, matchValue: true },
+      });
+      expect(spaceRules).toEqual([
+        {
+          spaceId: otherSpaceId,
+          effect: "require_approval",
+          matchValue: "mcp__calendar-team__create_event",
+        },
+      ]);
+      const accountRules = await prisma.userActionApprovalRule.findMany({
+        where: { userId: actor.userId, matchValue: { startsWith: "mcp__calendar-team__" } },
+        select: { effect: true, matchValue: true },
+      });
+      expect(accountRules).toEqual([{ effect: "deny", matchValue: "mcp__calendar-team__share" }]);
+    });
+  });
 });
