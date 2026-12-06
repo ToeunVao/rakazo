@@ -1,4 +1,4 @@
-import { ph } from "@lingui/core/macro";
+import { ph, plural } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpOAuthClientSummary } from "@rakazo/contracts";
 import { mcpSavedOAuthClientUpdate } from "@rakazo/core";
@@ -95,9 +95,10 @@ export default function McpOAuthClientsScreen() {
   function confirmDelete(target: { id: string; name: string; serverCount: number }) {
     const message =
       target.serverCount > 0
-        ? target.serverCount === 1
-          ? t`Used by 1 server. Its OAuth sign-in will be cleared.`
-          : t`Used by ${ph({ count: target.serverCount })} servers. Their OAuth sign-ins will be cleared.`
+        ? plural(target.serverCount, {
+            one: "Used by # server. Its OAuth sign-in will be cleared.",
+            other: "Used by # servers. Their OAuth sign-ins will be cleared.",
+          })
         : undefined;
     Alert.alert(t`Delete ${ph({ name: target.name })}?`, message, [
       { text: t`Cancel`, style: "cancel" },
@@ -189,11 +190,7 @@ export default function McpOAuthClientsScreen() {
               key={client.id}
               title={client.name}
               detail={client.authorizationServer ?? undefined}
-              value={
-                client.serverCount === 1
-                  ? t`1 server`
-                  : t`${ph({ count: client.serverCount })} servers`
-              }
+              value={plural(client.serverCount, { one: "# server", other: "# servers" })}
               chevron="right"
               onPress={() => openEdit(client)}
             />
