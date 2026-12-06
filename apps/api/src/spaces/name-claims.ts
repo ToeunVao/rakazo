@@ -123,15 +123,14 @@ async function place(
     }
     if (kind === "mcpServer") {
       const server = await tx.mcpServer.findUniqueOrThrow({ where: { id: item.id } });
-      await assertNameFreeWhereAvailable(
-        tx,
-        "mcpServer",
-        actor,
-        server.slug,
-        availability,
-        server.id,
-      );
-      await applyToServer(tx, actor, server, home, availability);
+      // An account goes wherever its server does, in every Space.
+      const accounts = await tx.mcpServer.findMany({
+        where: { accountOfId: server.id, userId: actor.userId },
+      });
+      for (const row of [server, ...accounts])
+        await assertNameFreeWhereAvailable(tx, "mcpServer", actor, row.slug, availability, row.id);
+      for (const row of [server, ...accounts])
+        await applyToServer(tx, actor, row, home, availability);
       return;
     }
     const [skills, servers] = await Promise.all([

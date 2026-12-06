@@ -183,6 +183,87 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       });
     }));
 
+  it("moves an account with its server when the server's Spaces change", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const otherSpaceId = `mcp-accounts-elsewhere-${suffix}`;
+      await runAsSystem("mcp accounts fixture", async () => {
+        await prisma.space.create({
+          data: { id: otherSpaceId, organizationId, name: "Other", createdByUserId: actor.userId },
+        });
+        await prisma.member.createMany({
+          data: {
+            id: `${actor.userId}-m`,
+            organizationId,
+            userId: actor.userId,
+            role: "owner",
+            createdAt: new Date(),
+          },
+          skipDuplicates: true,
+        });
+        await prisma.spaceMember.createMany({
+          data: [actor.spaceId, otherSpaceId].map((spaceId) => ({
+            id: `${actor.userId}-${spaceId}`,
+            organizationId,
+            spaceId,
+            userId: actor.userId,
+            createdAt: new Date(),
+          })),
+          skipDuplicates: true,
+        });
+      });
+      const journal = await rpc.mcp.servers.create({
+        slug: "journal",
+        name: "Journal",
+        transport: "streamable_http",
+        endpoint: "https://journal.example.test/mcp",
+        headers: {},
+      });
+      const team = await rpc.mcp.servers.addAccount({
+        id: journal.id,
+        name: "Team",
+        headers: { "X-Api-Key": "team-key" },
+      });
+      const account = () =>
+        runAsSystem("mcp accounts fixture", () =>
+          prisma.mcpServer.findUniqueOrThrow({
+            where: { id: team.id },
+            include: { availableIn: { select: { spaceId: true } }, secret: true },
+          }),
+        );
+
+      await rpc.availability.set({
+        kind: "mcpServer",
+        id: journal.id,
+        allSpaces: false,
+        spaceIds: [actor.spaceId],
+      });
+      expect(await account()).toMatchObject({
+        allSpaces: false,
+        availableIn: [],
+        secret: { spaceId: actor.spaceId },
+      });
+      await rpc.availability.set({
+        kind: "mcpServer",
+        id: journal.id,
+        allSpaces: false,
+        spaceIds: [actor.spaceId, otherSpaceId],
+      });
+      expect(await account()).toMatchObject({
+        spaceId: actor.spaceId,
+        allSpaces: false,
+        availableIn: [{ spaceId: otherSpaceId }],
+        secret: { spaceId: null },
+      });
+      await rpc.availability.set({
+        kind: "mcpServer",
+        id: journal.id,
+        allSpaces: true,
+        spaceIds: [actor.spaceId],
+      });
+      expect(await account()).toMatchObject({ allSpaces: true, availableIn: [] });
+    }));
+
   it("keeps an account of a disabled server off, so no bot can use it", () =>
     runAsTenant(actor, async () => {
       const rpc = client();
