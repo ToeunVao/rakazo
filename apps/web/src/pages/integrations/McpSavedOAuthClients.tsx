@@ -1,6 +1,7 @@
 import { Plural, Trans, useLingui } from "@lingui/react/macro";
 import type { McpOAuthClientSummary } from "@rakazo/contracts";
 import { mcpSavedOAuthClientUpdate } from "@rakazo/core";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   Checkbox,
@@ -45,7 +46,8 @@ export function McpSavedOAuthClients({
   const updateClient = useSave({
     save: async (draft: EditDraft, client) => {
       await client.mcp.oauthClients.update(mcpSavedOAuthClientUpdate(draft));
-      await onChanged();
+      // The change is saved; a failed re-read must not report it as failed.
+      void bestEffort("refresh saved OAuth clients", onChanged());
     },
     onSaved: () => {
       setEditing(null);
@@ -57,7 +59,7 @@ export function McpSavedOAuthClients({
   const deleteClient = useSave({
     save: async (target: McpOAuthClientSummary, client) => {
       await client.mcp.oauthClients.remove({ id: target.id });
-      await onChanged();
+      void bestEffort("refresh saved OAuth clients", onChanged());
     },
     onSaved: () => {
       setDeleting(null);
