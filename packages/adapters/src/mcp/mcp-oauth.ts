@@ -2409,7 +2409,7 @@ export class McpOAuthBroker {
     const { savedClient } = snapshot;
     // A client deleted or rotated meanwhile must not leave a public or default client.
     if (!savedClient || (savedClient.secretId && !savedClient.secret))
-      throw new Error(SAVED_CLIENT_CHANGED);
+      throw new McpOAuthRefusedError(SAVED_CLIENT_CHANGED);
     const payload = savedClient.secret
       ? await this.readClientSecretPayload(savedClient.secret.ciphertext, savedClient.secret.id)
       : {};

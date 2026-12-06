@@ -1,6 +1,6 @@
 import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { McpOAuthBroker, McpOAuthServerMismatchError } from "./mcp-oauth.js";
+import { McpOAuthBroker, McpOAuthRefusedError, McpOAuthServerMismatchError } from "./mcp-oauth.js";
 import { fixedMcpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
 
 afterEach(() => {
@@ -803,9 +803,9 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
     // Rotated or deleted after the provider was built: the locked refresh re-reads it.
     const provider = await broker.providerFor(server, context);
     h.secrets.delete("client-secret-saved-google");
-    await expect(provider!.tokens({ allowStale: false })).rejects.toThrow(
-      "Saved OAuth client changed; try again",
-    );
+    const refused = provider!.tokens({ allowStale: false });
+    await expect(refused).rejects.toBeInstanceOf(McpOAuthRefusedError);
+    await expect(refused).rejects.toThrow("Saved OAuth client changed; try again");
     // Gone before the provider or sign-in reads it.
     await expect(broker.providerFor(server, context)).rejects.toThrow(
       "Saved OAuth client changed; try again",
