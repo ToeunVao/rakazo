@@ -798,3 +798,19 @@ msgstr "{runs} ដំណើរការ, {tokens} ថូខឹន"
 
 msgid "{used}% used"
 msgstr "បានប្រើ {used}%"
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Access verification did not complete. Please try again."
+msgstr "ការផ្ទៀងផ្ទាត់ការចូលប្រើមិនបានបញ្ចប់ទេ។ សូមព្យាយាមម្តងទៀត។"
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Opening secure sign-in…"
+msgstr "កំពុងបើកការចូលប្រើសុវត្ថិភាព…"
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Verify access"
+msgstr "ផ្ទៀងផ្ទាត់ការចូលប្រើ"
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Verify access to continue signing in to SEDA Bot."
+msgstr "ផ្ទៀងផ្ទាត់ការចូលប្រើ ដើម្បីបន្តចូលប្រើប្រាស់ SEDA Bot។"

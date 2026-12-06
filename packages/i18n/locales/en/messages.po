@@ -14149,3 +14149,19 @@ msgstr "Zero data retention"
 #: apps/web/src/components/vault/VaultItemEditor.tsx
 msgid "ZIP or postal code"
 msgstr "ZIP or postal code"
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Access verification did not complete. Please try again."
+msgstr "Access verification did not complete. Please try again."
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Opening secure sign-in…"
+msgstr "Opening secure sign-in…"
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Verify access"
+msgstr "Verify access"
+
+#: apps/mobile/app/sign-in.tsx
+msgid "Verify access to continue signing in to SEDA Bot."
+msgstr "Verify access to continue signing in to SEDA Bot."

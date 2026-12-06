@@ -139,7 +139,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.sedabuy.ai",
-      "buildNumber": "1",
+      "buildNumber": "3",
       "supportsTablet": true,
       "icon": "./assets/icon.png",
       "config": {
