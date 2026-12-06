@@ -246,10 +246,7 @@ export function mcpRoutes(ctx: RouterContext) {
         }
         const existingSecret = existing.secretId
           ? await tx.secret.findFirst({
-              where: {
-                id: existing.secretId,
-                ...serverSecretIn(actor),
-              },
+              where: { id: existing.secretId, ...serverSecretIn(actor) },
             })
           : null;
         return { existing, existingSecret };
@@ -352,9 +349,11 @@ export function mcpRoutes(ctx: RouterContext) {
           Boolean(update.material.oauthClient || linksSavedClient),
         );
       }
+      // The stored client belongs to the endpoint a move leaves.
+      const ownClientMaterial = endpointChanged ? {} : existingMaterial;
       const newClient =
         "newOAuthClient" in config && config.newOAuthClient
-          ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient, existingMaterial)
+          ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient, ownClientMaterial)
           : undefined;
       const stored =
         update.action === "store" && Object.keys(update.material).length > 0

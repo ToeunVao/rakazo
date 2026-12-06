@@ -1,6 +1,7 @@
 import { createRouterClient } from "@orpc/server";
 import type { Actor } from "@rakazo/contracts";
 import type { PrismaClient } from "@rakazo/db";
+import { createLogger, createTestSink, installLogger } from "@rakazo/logging";
 import { describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router-test-support.js";
@@ -405,6 +406,8 @@ describe("MCP saved OAuth clients API", () => {
   });
 
   it("saves a new OAuth client with the server it links, and never for an organization server", async () => {
+    const sink = createTestSink();
+    installLogger(createLogger({ service: "rakazo-api", sinks: [sink] }));
     const h = harness({ organizationId: "org-1" });
     const draft = { name: "Google (Work)", clientId: "cid-work", clientSecret: "secret-work" };
     const server = await h.client.mcp.servers.create({
@@ -431,6 +434,16 @@ describe("MCP saved OAuth clients API", () => {
     });
     expect(h.secrets.get(saved!.secretId!)?.plaintext).toContain("secret-work");
     expect(JSON.stringify(updated)).not.toContain("secret-work");
+    expect(
+      sink.events
+        .filter((event) => event.message === "security.event")
+        .map((event) => [event["security.event.type"], event["security.event.metadata"]]),
+    ).toEqual([
+      ["credential.created", { procedure: "mcp.servers.create", kind: "mcp" }],
+      ["credential.changed", { procedure: "mcp.servers.update", kind: "mcp", id: server.id }],
+      ["credential.created", { procedure: "mcp.servers.update", kind: "mcp_oauth_client" }],
+    ]);
+    installLogger(createLogger({ service: "rakazo-api", level: "off", sinks: [] }));
 
     await expect(
       h.client.mcp.servers.createForOrganization({
@@ -505,27 +518,51 @@ describe("MCP saved OAuth clients API", () => {
   });
 
   it("keeps the server's stored secret when its own OAuth client is saved for other servers", async () => {
-    const h = harness();
     const config = {
       slug: "gmail",
       name: "Gmail",
       transport: "streamable_http" as const,
       endpoint: "https://gmail.example.test/mcp",
     };
-    const srv = await h.client.mcp.servers.create({
-      ...config,
-      oauthClient: { clientId: "cid-inline", clientSecret: "inline-secret", scope: "mail" },
-    });
+    const inline = { clientId: "cid-inline", clientSecret: "inline-secret", scope: "mail" };
+    const saveOwnClient = async (
+      next: Partial<typeof config>,
+      draft: { authorizationServer?: string } = {},
+    ) => {
+      const h = harness();
+      const srv = await h.client.mcp.servers.create({ ...config, oauthClient: inline });
+      // Bound on first sign-in.
+      const stored = h.secrets.get(h.servers.get(srv.id)!.secretId!)!;
+      const material = JSON.parse(stored.plaintext);
+      material.oauthClient.authorization_server = "https://auth.example.test/";
+      stored.plaintext = JSON.stringify(material);
+      await h.client.mcp.servers.update({
+        id: srv.id,
+        config: {
+          ...config,
+          ...next,
+          newOAuthClient: { name: "Google", clientId: "cid-inline", ...draft },
+        },
+      });
+      const [saved] = [...h.oauthClients.values()];
+      return {
+        authorizationServer: saved!.authorizationServer,
+        payload: saved!.secretId ? JSON.parse(h.secrets.get(saved!.secretId)!.plaintext) : null,
+      };
+    };
 
-    await h.client.mcp.servers.update({
-      id: srv.id,
-      config: { ...config, newOAuthClient: { name: "Google", clientId: "cid-inline" } },
+    expect(await saveOwnClient({})).toEqual({
+      authorizationServer: "https://auth.example.test/",
+      payload: { client_secret: "inline-secret", scope: "mail" },
     });
-    const [saved] = [...h.oauthClients.values()];
-    expect(JSON.parse(h.secrets.get(saved!.secretId!)!.plaintext)).toEqual({
-      client_secret: "inline-secret",
-      scope: "mail",
+    // The stored secret was issued by the old endpoint's authorization server.
+    expect(await saveOwnClient({ endpoint: "https://other.example.test/mcp" })).toEqual({
+      authorizationServer: null,
+      payload: null,
     });
+    expect(
+      await saveOwnClient({}, { authorizationServer: "https://other-auth.example.test/" }),
+    ).toEqual({ authorizationServer: "https://other-auth.example.test/", payload: null });
   });
 
   it("removes a linked saved OAuth client when the update sends a null client", async () => {
