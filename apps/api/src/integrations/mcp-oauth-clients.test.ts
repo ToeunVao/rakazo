@@ -97,23 +97,13 @@ function harness(options: { organizationId?: string | null; isAdmin?: boolean } 
               (!where.userId || c.userId === where.userId) &&
               (!where.id?.in || where.id.in.includes(c.id)),
           )
-          .map((c) => ({
-            ...c,
-            _count: {
-              mcpServers: [...servers.values()].filter((s) => s.oauthClientRefId === c.id).length,
-            },
-          })),
+          .map((c) => ({ ...c })),
       ),
       findFirst: vi.fn(async ({ where }: { where: { id: string; userId?: string } }) => {
         const c = oauthClients.get(where.id);
         if (!c) return null;
         if (where.userId && c.userId !== where.userId) return null;
-        return {
-          ...c,
-          _count: {
-            mcpServers: [...servers.values()].filter((s) => s.oauthClientRefId === c.id).length,
-          },
-        };
+        return { ...c };
       }),
       create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
         seq += 1;
@@ -134,12 +124,7 @@ function harness(options: { organizationId?: string | null; isAdmin?: boolean } 
         async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
           const row = oauthClients.get(where.id)!;
           Object.assign(row, data, { updatedAt: new Date(1000) });
-          return {
-            ...row,
-            _count: {
-              mcpServers: [...servers.values()].filter((s) => s.oauthClientRefId === row.id).length,
-            },
-          };
+          return { ...row };
         },
       ),
       delete: vi.fn(async ({ where }: { where: { id: string } }) => {
@@ -153,13 +138,19 @@ function harness(options: { organizationId?: string | null; isAdmin?: boolean } 
         async ({
           where,
         }: {
-          where?: { oauthClientRefId?: string; userId?: string; endpoint?: unknown };
+          where?: {
+            oauthClientRefId?: string | { in: string[] };
+            userId?: string;
+            endpoint?: unknown;
+          };
         }) => {
-          if (where?.oauthClientRefId) {
+          const ref = where?.oauthClientRefId;
+          if (ref) {
+            const refs = typeof ref === "string" ? [ref] : ref.in;
             return [...servers.values()]
               .filter(
                 (s) =>
-                  s.oauthClientRefId === where.oauthClientRefId &&
+                  refs.includes(s.oauthClientRefId ?? "") &&
                   (!where.userId || s.userId === where.userId),
               )
               .map((s) => ({ ...s }));

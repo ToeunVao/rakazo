@@ -38,6 +38,7 @@ const conflictError = () => new ORPCError("CONFLICT", { message: "OAuth client c
  * one of them, including Spaces the caller's tenant context cannot see.
  */
 const LINKED_SERVERS_REASON = "sign out every server linked to a changed saved OAuth client";
+const LINKED_SERVER_COUNT_REASON = "count the owner's servers linked to a saved OAuth client";
 /** Linked servers are only ever personal, so their secrets are the owner's in any of their Spaces. */
 const linkedServerSecret = (actor: Actor, id: string) => ({
   id,
@@ -172,6 +173,22 @@ async function nextOAuthClientRef(
     savedClientAuthServer: savedClient.authorizationServer,
     linked: true,
   };
+}
+
+/** Counts in every Space, since changing or removing a client signs out servers in all of them. */
+async function linkedServerCounts(
+  db: Pick<Prisma.TransactionClient, "mcpServer">,
+  userId: string,
+  clientIds: string[],
+): Promise<Map<string, number>> {
+  const counts = new Map<string, number>();
+  if (clientIds.length === 0) return counts;
+  const servers = await db.mcpServer.findMany({
+    where: { oauthClientRefId: { in: clientIds }, userId },
+    select: { oauthClientRefId: true },
+  });
+  for (const { oauthClientRefId: id } of servers) if (id) counts.set(id, (counts.get(id) ?? 0) + 1);
+  return counts;
 }
 
 type StoredSecret = { id: string; ciphertext: string };
@@ -406,9 +423,15 @@ export async function listMcpOAuthClients(
 ): Promise<McpOAuthClientSummary[]> {
   const rows = await deps.prisma.mcpOAuthClient.findMany({
     where: { userId: actor.userId },
-    include: { _count: { select: { mcpServers: true } } },
     orderBy: [{ name: "asc" }, { createdAt: "asc" }],
   });
+  const counts = await runAsSystem(LINKED_SERVER_COUNT_REASON, () =>
+    linkedServerCounts(
+      deps.prisma,
+      actor.userId,
+      rows.map((row) => row.id),
+    ),
+  );
   const secretIds = rows.flatMap((row) => (row.secretId ? [row.secretId] : []));
   const secrets = secretIds.length
     ? await deps.prisma.secret.findMany({
@@ -420,7 +443,7 @@ export async function listMcpOAuthClients(
   return Promise.all(
     rows.map(async (row) => {
       const secret = row.secretId ? (secretById.get(row.secretId) ?? null) : null;
-      return dtoOf(row, await hasClientSecret(deps, secret), row._count.mcpServers);
+      return dtoOf(row, await hasClientSecret(deps, secret), counts.get(row.id) ?? 0);
     }),
   );
 }
@@ -606,20 +629,22 @@ export async function updateMcpOAuthClient(
             ...(input.name !== undefined ? { name: input.name } : {}),
             ...(credentialsChanged ? { clientId: nextClientId, secretId: stored?.id ?? null } : {}),
           },
-          include: { _count: { select: { mcpServers: true } } },
         });
+        const counts = await runAsSystemInTransaction(tx, LINKED_SERVER_COUNT_REASON, () =>
+          linkedServerCounts(tx, actor.userId, [existing.id]),
+        );
         if (credentialsChanged && existing.secretId)
           await tx.secret.deleteMany({
             where: { id: existing.secretId, userId: actor.userId, spaceId: null },
           });
-        return row;
+        return { row, serverCount: counts.get(existing.id) ?? 0 };
       }),
     );
     if (!updated) throw conflictError();
     const hasSecret = touchesCredentials
       ? Boolean(nextPayload.client_secret)
       : await hasClientSecret(deps, existingSecret);
-    return dtoOf(updated, hasSecret, updated._count.mcpServers);
+    return dtoOf(updated.row, hasSecret, updated.serverCount);
   }, CONFLICT_RETRY);
 }
 

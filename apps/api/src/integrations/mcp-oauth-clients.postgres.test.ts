@@ -147,9 +147,13 @@ it.skipIf(!databaseUrl)(
           secretId: otherSpaceSecret.id,
         },
       });
-      await runAsTenant(actorA, () =>
+      // The count covers servers in Spaces the caller's context cannot see, which removal signs out.
+      const [listed] = await runAsTenant(actorA, () => listMcpOAuthClients(deps, actorA));
+      expect(listed?.serverCount).toBe(2);
+      const updatedClient = await runAsTenant(actorA, () =>
         updateMcpOAuthClient(deps, actorA, { id: created.id, clientSecret: "pg-secret-value-2" }),
       );
+      expect(updatedClient.serverCount).toBe(2);
       const signedOut = await system.mcpServer.findUniqueOrThrow({
         where: { id: otherSpaceServer.id },
         include: { secret: true },
