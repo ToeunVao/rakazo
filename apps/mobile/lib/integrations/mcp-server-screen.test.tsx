@@ -443,6 +443,27 @@ it("offers the OAuth client fields instead of a sign-in the server would refuse"
   expect(container.querySelector('input[aria-label="OAuth client ID (optional)"]')).not.toBeNull();
 });
 
+it("lists a server's accounts in another Space but adds them only where it was added", async () => {
+  const account = { ...remote, id: "srv-1-team", name: "Tracker (Team)", accountOfId: "srv-1" };
+  const read = vi.mocked(rpc).getMockImplementation()!;
+  vi.mocked(rpc).mockImplementation((async (path: string, ...rest: unknown[]) =>
+    path === "mcp/servers/list"
+      ? [server, account]
+      : read(path as never, ...(rest as []))) as never);
+
+  server = { ...remote, spaceId: "space-2" };
+  await render();
+  expect(container.textContent).toContain("Tracker (Team)");
+  expect(container.textContent).not.toContain("Add account");
+
+  await act(async () => root.unmount());
+  root = createRoot(container);
+  queryClient.clear();
+  server = remote;
+  await render();
+  expect(container.textContent).toContain("Add account");
+});
+
 it("goes back when the server was deleted elsewhere", async () => {
   const read = vi.mocked(rpc).getMockImplementation();
   vi.mocked(rpc).mockImplementation(((path: string, ...rest: unknown[]) =>

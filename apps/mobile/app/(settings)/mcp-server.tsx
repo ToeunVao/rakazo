@@ -290,20 +290,18 @@ function McpServerScreen({ id }: { id: string }) {
               />
             )
           ) : null}
-          {takesAccounts ? (
-            <SettingsGroup label={t`Accounts`}>
-              {accounts.map((account) => (
-                <SettingsRow
-                  key={account.id}
-                  title={account.name}
-                  value={mcpServerStatusLabel(mcpServerConnection(account))}
-                  chevron="right"
-                  disabled={busy}
-                  onPress={() =>
-                    router.push({ pathname: "/mcp-server", params: { id: account.id } })
-                  }
-                />
-              ))}
+          <SettingsGroup label={t`Accounts`}>
+            {accounts.map((account) => (
+              <SettingsRow
+                key={account.id}
+                title={account.name}
+                value={mcpServerStatusLabel(mcpServerConnection(account))}
+                chevron="right"
+                disabled={busy}
+                onPress={() => router.push({ pathname: "/mcp-server", params: { id: account.id } })}
+              />
+            ))}
+            {takesAccounts ? (
               <SettingsRow
                 key="add-account"
                 title={t`Add account`}
@@ -311,8 +309,8 @@ function McpServerScreen({ id }: { id: string }) {
                 disabled={busy}
                 onPress={() => router.push({ pathname: "/mcp-server", params: { accountOf: id } })}
               />
-            </SettingsGroup>
-          ) : null}
+            ) : null}
+          </SettingsGroup>
           {!manageable ? (
             <SettingsGroup label={t`Server`}>
               <SettingsRow key="address" title={server.endpoint ?? server.command ?? server.slug} />
