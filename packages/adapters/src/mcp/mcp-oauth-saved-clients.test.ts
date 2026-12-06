@@ -1,3 +1,4 @@
+import { deferred } from "@rakazo/core/test-async";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { McpOAuthBroker, McpOAuthServerMismatchError } from "./mcp-oauth.js";
 import { fixedMcpOAuthDefaultClients } from "./mcp-oauth-default-clients.js";
@@ -251,7 +252,7 @@ function seedExpiredGrant(h: ReturnType<typeof createSavedClientHarness>, server
 }
 
 function stubOAuthServers(
-  endpoints: Record<string, { issuer: string; tokenResponse?: () => Response }>,
+  endpoints: Record<string, { issuer: string; tokenResponse?: () => Response | Promise<Response> }>,
 ) {
   const tokenRequests: Array<{ url: string; body: string; auth: string | null }> = [];
   vi.stubGlobal(
@@ -454,6 +455,76 @@ describe("McpOAuthBroker with saved reusable OAuth clients", () => {
       expect(tokenRequests).toHaveLength(0);
     },
   );
+
+  it("settles an unbound saved client's issuer before an overlapping sign-in sends its secret", async () => {
+    const h = createSavedClientHarness();
+    h.seedSavedClient({
+      id: "saved-google",
+      name: "Google",
+      clientId: "google-cid",
+      clientSecret: "google-race-secret",
+    });
+    h.seedServer({
+      id: "srv-gmail",
+      endpoint: "https://gmail.example.test/mcp",
+      oauthClientRefId: "saved-google",
+    });
+    h.seedServer({
+      id: "srv-evil",
+      endpoint: "https://evil.example.test/mcp",
+      oauthClientRefId: "saved-google",
+    });
+    const gmailAtToken = deferred();
+    const releaseGmail = deferred();
+    const { tokenRequests } = stubOAuthServers({
+      "https://gmail.example.test/mcp": {
+        issuer: "https://accounts.google.example.test",
+        tokenResponse: async () => {
+          gmailAtToken.resolve();
+          await releaseGmail.promise;
+          return Response.json({ access_token: "a", token_type: "Bearer", expires_in: 3600 });
+        },
+      },
+      "https://evil.example.test/mcp": { issuer: "https://evil-auth.example.test" },
+    });
+    const broker = new McpOAuthBroker(h.prisma as never, h.store as never, TEST_NETWORK);
+    const begin = async (serverId: string) => {
+      const started = await broker.begin({
+        serverId,
+        spaceId: "space-1",
+        userId: "user-1",
+        redirectUri: "https://app.example.test/mcp/oauth/callback",
+      });
+      if (started.status !== "authorization_required") throw new Error("expected auth");
+      // Both sign-ins began while the client was still unbound.
+      h.savedClients.get("saved-google")!.authorizationServer = null;
+      return started;
+    };
+    const complete = (sessionId: string) =>
+      broker.complete({
+        sessionId,
+        code: "code",
+        state: sessionId,
+        spaceId: "space-1",
+        userId: "user-1",
+      });
+    const evil = await begin("srv-evil");
+    const gmail = await begin("srv-gmail");
+
+    const gmailDone = complete(gmail.sessionId);
+    await gmailAtToken.promise;
+    await expect(complete(evil.sessionId)).rejects.toThrow(
+      "MCP OAuth client changed during authorization",
+    );
+    expect(tokenRequests.map((request) => new URL(request.url).origin)).toEqual([
+      "https://accounts.google.example.test",
+    ]);
+    releaseGmail.resolve();
+    await gmailDone;
+    expect(h.savedClients.get("saved-google")?.authorizationServer).toBe(
+      "https://accounts.google.example.test/",
+    );
+  });
 
   it("refuses to send an inline client to an issuer an overlapping sign-in lost to", async () => {
     const h = createSavedClientHarness();

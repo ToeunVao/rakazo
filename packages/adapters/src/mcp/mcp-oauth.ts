@@ -778,6 +778,10 @@ export class StoredMcpOAuthProvider implements OAuthClientProvider {
       this.material.oauthClient = { ...client, authorization_server: new URL(server).href };
     return information;
   }
+  /** The authorization server this flow's code exchange goes to. */
+  flowAuthorizationServer(): string | undefined {
+    return flowAuthorizationServer(this.material);
+  }
   /** Whether this flow still holds the given client as currently saved. */
   holdsClient(stored: PreRegisteredClient | undefined): boolean {
     return sameOAuthClient(this.material.oauthClient, stored);
@@ -1820,6 +1824,8 @@ export class McpOAuthBroker {
       }
       if (!pending.provider.adoptClientBinding(stored.material.oauthClient))
         throw new McpOAuthServerMismatchError();
+      if (pending.oauthClientRefId)
+        await this.bindSavedClient(pending.oauthClientRefId, input.userId, pending.provider);
     }
     const networkFetch = oauthFetch(
       pending.endpoint,
@@ -1952,6 +1958,34 @@ export class McpOAuthBroker {
     return row
       ? { material: await this.read(row.ciphertext, row.id), secretId: row.id }
       : { material: {} };
+  }
+
+  /**
+   * Settle a saved client's issuer binding before the code exchange sends its secret, so two
+   * servers sharing one unbound client cannot both send it to different issuers.
+   */
+  private async bindSavedClient(
+    clientRefId: string,
+    userId: string,
+    provider: StoredMcpOAuthProvider,
+  ): Promise<void> {
+    const target = provider.flowAuthorizationServer();
+    if (!target) throw new McpOAuthRefusedError(SESSION_INVALID);
+    await this.prisma.$transaction(async (tx) => {
+      await lockMcpOAuthClient(tx, clientRefId);
+      const row = await tx.mcpOAuthClient.findFirst({
+        where: { id: clientRefId, userId },
+        select: { authorizationServer: true },
+      });
+      if (!row) throw new McpOAuthRefusedError(SAVED_CLIENT_CHANGED);
+      if (row.authorizationServer && row.authorizationServer !== target)
+        throw new McpOAuthServerMismatchError();
+      if (!row.authorizationServer)
+        await tx.mcpOAuthClient.update({
+          where: { id: clientRefId },
+          data: { authorizationServer: target },
+        });
+    });
   }
 
   private async loadSavedClientSummary(
