@@ -76,7 +76,7 @@ export function McpServerAccountForm({
           </FieldTitle>
           <McpHeaderFields draft={draft} update={update} />
         </Field>
-        <McpOAuthClientFields draft={draft} update={update} personal savedClients={savedClients} />
+        <McpOAuthClientFields draft={draft} update={update} canSaveClient savedClients={savedClients} />
       </FieldGroup>
       <Button
         type="button"

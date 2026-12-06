@@ -47,6 +47,7 @@ export function McpOAuthClientGroup({
 }) {
   const router = useRouter();
   const { t } = useLingui();
+  // compat-shim(after v0.20.0): an older API lists no saved clients, so none is offered or saved.
   const saved = personal ? savedClients : undefined;
   return (
     <SettingsGroup label={t`OAuth client`}>
