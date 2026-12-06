@@ -504,6 +504,30 @@ describe("MCP saved OAuth clients API", () => {
     expect(h.servers.get(srv.id)!.secretId).toBeNull();
   });
 
+  it("keeps the server's stored secret when its own OAuth client is saved for other servers", async () => {
+    const h = harness();
+    const config = {
+      slug: "gmail",
+      name: "Gmail",
+      transport: "streamable_http" as const,
+      endpoint: "https://gmail.example.test/mcp",
+    };
+    const srv = await h.client.mcp.servers.create({
+      ...config,
+      oauthClient: { clientId: "cid-inline", clientSecret: "inline-secret", scope: "mail" },
+    });
+
+    await h.client.mcp.servers.update({
+      id: srv.id,
+      config: { ...config, newOAuthClient: { name: "Google", clientId: "cid-inline" } },
+    });
+    const [saved] = [...h.oauthClients.values()];
+    expect(JSON.parse(h.secrets.get(saved!.secretId!)!.plaintext)).toEqual({
+      client_secret: "inline-secret",
+      scope: "mail",
+    });
+  });
+
   it("removes a linked saved OAuth client when the update sends a null client", async () => {
     const h = harness();
     const saved = await h.client.mcp.oauthClients.create({ name: "Google", clientId: "cid-saved" });

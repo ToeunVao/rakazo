@@ -345,8 +345,8 @@ export function McpServerForm({
             const selectedClient = draft.oauthClientRefId
               ? savedClients?.find((client) => client.id === draft.oauthClientRefId)
               : undefined;
-            const dropRef =
-              transport === "stdio" && selectedClient && !selectedClient.authorizationServer;
+            // Unless the client is known to be bound, as stdio requires: the list may not have loaded.
+            const dropRef = transport === "stdio" && !selectedClient?.authorizationServer;
             update({ transport, ...(dropRef ? { oauthClientRefId: null } : {}) });
           }}
         >

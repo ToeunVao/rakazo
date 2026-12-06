@@ -22,6 +22,8 @@ import {
 } from "@rakazo/db";
 import type { RouterDeps } from "../router.js";
 import { computerContext } from "../routes/shared.js";
+import type { McpSecretMaterial } from "./mcp-material.js";
+import { withStoredInlineClient } from "./mcp-material.js";
 import { assertMcpRemoteEndpoint } from "./mcp-servers.js";
 
 const MCP_OAUTH_CLIENT_SECRET_KIND = "mcp_oauth_client";
@@ -460,8 +462,11 @@ type PreparedMcpOAuthClient = {
 export async function prepareMcpOAuthClient(
   deps: Pick<RouterDeps, "secrets" | "remoteConnectors" | "env">,
   actor: Actor,
-  input: McpOAuthClientCreateInput,
+  draft: McpOAuthClientCreateInput,
+  /** The material of the server it is saved from, whose own client it may be. */
+  serverMaterial: McpSecretMaterial = {},
 ): Promise<PreparedMcpOAuthClient> {
+  const input = withStoredInlineClient(draft, serverMaterial);
   if (input.authorizationServer) {
     await assertMcpRemoteEndpoint(input.authorizationServer, deps);
   }

@@ -354,7 +354,7 @@ export function mcpRoutes(ctx: RouterContext) {
       }
       const newClient =
         "newOAuthClient" in config && config.newOAuthClient
-          ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient)
+          ? await prepareMcpOAuthClient(deps, actor, config.newOAuthClient, existingMaterial)
           : undefined;
       const stored =
         update.action === "store" && Object.keys(update.material).length > 0

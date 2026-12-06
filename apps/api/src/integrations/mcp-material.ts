@@ -1,4 +1,4 @@
-import type { McpServerConfigInput } from "@rakazo/contracts";
+import type { McpOAuthClientCreateInput, McpServerConfigInput } from "@rakazo/contracts";
 
 type McpOAuthClient = {
   client_id: string;
@@ -26,6 +26,21 @@ export type McpSecretMaterial = {
   oauthClient?: McpOAuthClient;
   oauth?: Record<string, unknown>;
 };
+
+/** A saved client made from the server's own client keeps the secret the edit form never shows. */
+export function withStoredInlineClient(
+  draft: McpOAuthClientCreateInput,
+  existing: McpSecretMaterial,
+): McpOAuthClientCreateInput {
+  const inline = existing.oauthClient;
+  if (draft.clientSecret || inline?.client_id !== draft.clientId) return draft;
+  return {
+    ...draft,
+    clientSecret: inline.client_secret,
+    scope: draft.scope ?? inline.scope,
+    authorizationParams: draft.authorizationParams ?? inline.authorization_params,
+  };
+}
 
 /** Arguments a row still holds in plaintext from before they moved into its secret. */
 export function legacyMcpArgs(value: unknown): string[] {

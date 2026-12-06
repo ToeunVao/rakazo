@@ -83,8 +83,9 @@ vi.mock("@lingui/react/macro", () => ({
   }),
 }));
 vi.mock("@rakazo/ui-web", async () => {
-  const { cloneElement, createElement } = await import("react");
+  const { cloneElement, createContext, createElement, useContext } = await import("react");
   const container = ({ children }: { children: ReactNode }) => createElement("div", null, children);
+  const TabsChange = createContext<(value: string) => void>(() => {});
   return Object.fromEntries([
     ["BotAvatar", () => null],
     ...[
@@ -111,9 +112,7 @@ vi.mock("@rakazo/ui-web", async () => {
       "FieldTitle",
       "SectionHeading",
       "Spinner",
-      "Tabs",
       "TabsList",
-      "TabsTrigger",
       "Toggle",
     ].map((name) => [name, container]),
     [
@@ -129,6 +128,23 @@ vi.mock("@rakazo/ui-web", async () => {
         disabled: boolean;
         "aria-label"?: string;
       }) => createElement("button", { onClick, disabled, "aria-label": label }, children),
+    ],
+    [
+      "Tabs",
+      ({
+        children,
+        onValueChange,
+      }: {
+        children: ReactNode;
+        onValueChange: (value: string) => void;
+      }) => createElement(TabsChange.Provider, { value: onValueChange }, children),
+    ],
+    [
+      "TabsTrigger",
+      function TabsTrigger({ children, value }: { children: ReactNode; value: string }) {
+        const change = useContext(TabsChange);
+        return createElement("button", { onClick: () => change(value) }, children);
+      },
     ],
     [
       "DropdownMenuTrigger",
@@ -1313,6 +1329,45 @@ it("keeps a typed OAuth client on the server when an older API has no saved clie
     );
     expect(mocks.create.mock.calls[0]?.[0].newOAuthClient).toBeUndefined();
     expect(host.textContent).not.toContain("Could not load MCP servers");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
+it("drops a saved OAuth client it cannot confirm is bound when switching a server to stdio", async () => {
+  const linked = {
+    ...oauthServer("Gmail"),
+    slug: "gmail",
+    description: "",
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    oauthClientRefId: "client-unlisted",
+    oauthClientName: "Google",
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([linked]);
+  mocks.update.mockReset().mockResolvedValue(linked);
+  oauthClientMocks.list.mockReset().mockRejectedValue(new Error("Unavailable"));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay("Gmail")));
+    await vi.waitFor(() => expect(oauthClientMocks.list).toHaveBeenCalled());
+    await vi.waitFor(() => expect(button("STDIO")).toBeDefined());
+    await act(async () => button("STDIO")?.click());
+    await act(async () => {
+      const input = host.querySelector<HTMLInputElement>("#mcp-command")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, "npx");
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    await act(async () => button("Save")?.click());
+    await vi.waitFor(() => expect(mocks.update).toHaveBeenCalledTimes(1));
+    expect(mocks.update.mock.calls[0]?.[0].config).toMatchObject({
+      transport: "stdio",
+      oauthClientRefId: null,
+    });
   } finally {
     await act(async () => root.unmount());
   }
