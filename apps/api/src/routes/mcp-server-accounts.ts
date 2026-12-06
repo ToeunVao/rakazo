@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { lockMcpOAuthClient, mcpToolName, persistPreparedSecret } from "@rakazo/adapters";
 import type { Actor, McpServerAccountInput } from "@rakazo/contracts";
 import { McpServerConfigInput } from "@rakazo/contracts";
@@ -17,10 +18,13 @@ import type { RouterContext } from "./context.js";
 
 const ACCOUNT_COPY_REASON = "copy the member's own bots and tool rules to their new MCP account";
 
-/** The parent's slug shortened to make room for the label's, so the two never collide: a label
- * with no Latin letters still derives a slug of its own. */
+/** The parent's slug shortened to make room for the label's, so the two never collide. A label
+ * with no Latin letters or digits gets a hash of itself, so the same label always gives the same
+ * slug and a second account of that name is refused. */
 export function accountSlug(parentSlug: string, label: string): string {
-  const own = deriveMcpSlug(label).slice(0, 40);
+  const own = /[a-z0-9]/i.test(label)
+    ? deriveMcpSlug(label).slice(0, 40)
+    : `account-${createHash("sha256").update(label.trim().normalize("NFKC").toLowerCase()).digest("hex").slice(0, 10)}`;
   return `${parentSlug.slice(0, 63 - own.length)}-${own}`;
 }
 

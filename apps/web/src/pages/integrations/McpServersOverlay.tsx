@@ -527,7 +527,8 @@ export function McpServersOverlay({
         </div>
         {canManage ? (
           <div className="flex shrink-0 items-center gap-1">
-            {server.installId || server.organization ? null : (
+            {/* An account is available wherever its server is. */}
+            {server.installId || server.organization || account ? null : (
               <AvailabilityControl
                 kind="mcpServer"
                 id={server.id}

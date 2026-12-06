@@ -11,4 +11,9 @@ describe("accountSlug", () => {
       expect(slug.length).toBeLessThanOrEqual(64);
     }
   });
+
+  it("gives the same label the same slug, so a repeated name is refused", () => {
+    expect(accountSlug("gmail", "仕事")).toBe(accountSlug("gmail", " 仕事 "));
+    expect(accountSlug("gmail", "仕事")).not.toBe(accountSlug("gmail", "個人"));
+  });
 });

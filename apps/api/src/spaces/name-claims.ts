@@ -1,5 +1,6 @@
 import { ORPCError } from "@orpc/server";
 import type { AccountItem, Actor, AvailabilityKind, SpaceAvailability } from "@rakazo/contracts";
+import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
@@ -182,13 +183,15 @@ export async function setAvailability(
     await assertOwnSpaces(tx, actor, input.spaceIds);
     const visible = { id: input.id, ...availableInSpace(actor) };
     // A plugin's own skills and connectors are placed through the plugin.
-    const item: (Joined & { id: string }) | null =
+    const item: (Joined & { id: string; accountOfId?: string | null }) | null =
       input.kind === "skill"
         ? personalItem(await tx.agentSkill.findFirst({ where: { ...visible, source: "user" } }))
         : input.kind === "mcpServer"
           ? personalItem(await tx.mcpServer.findFirst({ where: { ...visible, installId: null } }))
           : personalItem(await tx.capabilityInstall.findFirst({ where: visible }));
     if (!item) throw new ORPCError("NOT_FOUND");
+    if (item.accountOfId)
+      throw new ClientError("BAD_REQUEST", "An MCP account is available wherever its server is.");
     return place(tx, actor, input.kind, item, input);
   });
 }
@@ -205,8 +208,9 @@ async function ownItems(tx: Prisma.TransactionClient, actor: Actor): Promise<Own
         include,
         orderBy: { name: "asc" },
       }),
+      // An account follows its server, so it is never placed on its own.
       tx.mcpServer.findMany({
-        where: { userId: actor.userId, installId: null },
+        where: { userId: actor.userId, installId: null, accountOfId: null },
         include,
         orderBy: { name: "asc" },
       }),

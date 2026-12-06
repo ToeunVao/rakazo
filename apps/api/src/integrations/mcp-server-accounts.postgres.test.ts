@@ -262,6 +262,41 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         spaceIds: [actor.spaceId],
       });
       expect(await account()).toMatchObject({ allSpaces: true, availableIn: [] });
+
+      // Only the server is placed: the account is neither listed nor placed on its own.
+      await expect(
+        rpc.availability.set({
+          kind: "mcpServer",
+          id: team.id,
+          allSpaces: false,
+          spaceIds: [otherSpaceId],
+        }),
+      ).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      const items = (await rpc.availability.items()).map((item) => item.id);
+      expect(items).toContain(journal.id);
+      expect(items).not.toContain(team.id);
+      const newSpaceId = `mcp-accounts-new-${suffix}`;
+      await runAsSystem("mcp accounts fixture", async () => {
+        await prisma.space.create({
+          data: { id: newSpaceId, organizationId, name: "New", createdByUserId: actor.userId },
+        });
+        await prisma.spaceMember.create({
+          data: {
+            id: `${actor.userId}-${newSpaceId}`,
+            organizationId,
+            spaceId: newSpaceId,
+            userId: actor.userId,
+            createdAt: new Date(),
+          },
+        });
+      });
+      await rpc.availability.chooseForSpace({
+        spaceId: newSpaceId,
+        items: [{ kind: "mcpServer", id: team.id }],
+      });
+      const moved = await account();
+      expect(moved.allSpaces).toBe(false);
+      expect(moved.availableIn.map((entry) => entry.spaceId)).not.toContain(newSpaceId);
     }));
 
   it("keeps an account of a disabled server off, so no bot can use it", () =>
