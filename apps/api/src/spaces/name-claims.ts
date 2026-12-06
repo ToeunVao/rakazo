@@ -311,7 +311,11 @@ export async function rehomeItemsLeaving(prisma: PrismaClient, spaceId: string):
     const where = { spaceId, OR: [{ allSpaces: true }, { availableIn: { some: {} } }] };
     const [installs, servers, skills] = await Promise.all([
       prisma.capabilityInstall.findMany({ where, include }),
-      prisma.mcpServer.findMany({ where: { ...where, installId: null }, include }),
+      // An account moves with its server below, so the two share one outcome.
+      prisma.mcpServer.findMany({
+        where: { ...where, installId: null, accountOfId: null },
+        include,
+      }),
       prisma.agentSkill.findMany({ where: { ...where, installId: null }, include }),
     ]);
     const nextHome = async (row: {
@@ -350,8 +354,15 @@ export async function rehomeItemsLeaving(prisma: PrismaClient, spaceId: string):
               where: { installId: row.id, spaceId: home },
             });
           } else if (kind === "mcpServer") {
-            await tx.mcpServer.update({ where: { id: row.id }, data: { spaceId: home } });
-            await tx.mcpServerSpace.deleteMany({ where: { serverId: row.id, spaceId: home } });
+            // Adding an account holds this lock, so every account of the server moves with it.
+            await lockOwner(tx, row.userId, "names:mcpServer");
+            const accounts = await tx.mcpServer.findMany({
+              where: { accountOfId: row.id, spaceId },
+              select: { id: true },
+            });
+            const ids = [row.id, ...accounts.map((account) => account.id)];
+            await tx.mcpServer.updateMany({ where: { id: { in: ids } }, data: { spaceId: home } });
+            await tx.mcpServerSpace.deleteMany({ where: { serverId: { in: ids }, spaceId: home } });
           } else {
             await tx.agentSkill.update({ where: { id: row.id }, data: { spaceId: home } });
             await tx.agentSkillSpace.deleteMany({ where: { skillId: row.id, spaceId: home } });

@@ -83,7 +83,8 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
     };
     const parent = await deps.prisma.mcpServer.findFirst({ where: ownParent });
     if (!parent) throw new IsolationError();
-    if (parent.transport === "stdio" || !parent.endpoint || parent.accountOfId)
+    // A plugin's server is removed and placed with the plugin, which knows nothing of accounts.
+    if (parent.transport === "stdio" || !parent.endpoint || parent.accountOfId || parent.installId)
       throw new ClientError("BAD_REQUEST", "This MCP server cannot have other accounts.");
     // Kept in the parent's Space, so a Space transfer never splits an account from its server.
     if (parent.spaceId !== actor.spaceId)

@@ -111,7 +111,8 @@ export function mcpOAuthClientInput(
 
 /** Whether the member can add another account to `server` from `spaceId`: it needs an address to
  * sign in at and a client of the member's own, and is added in the server's own Space so the two
- * move together. An older API leaves `manageable` out for the member's own servers. */
+ * move together. A plugin's server comes and goes with the plugin, so it takes none. An older API
+ * leaves `manageable` out for the member's own servers. */
 export function mcpServerTakesAccounts(
   server: McpServer,
   spaceId: string | null | undefined,
@@ -121,6 +122,7 @@ export function mcpServerTakesAccounts(
     server.manageable !== false &&
     !server.organization &&
     !server.accountOfId &&
+    !server.installId &&
     server.transport !== "stdio"
   );
 }

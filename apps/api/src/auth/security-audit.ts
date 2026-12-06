@@ -168,6 +168,7 @@ const SAVED_CLIENT_DRAFT_PATHS: Record<string, readonly string[]> = {
   "mcp.servers.createForBots": ["config", "newOAuthClient"],
   "mcp.servers.update": ["config", "newOAuthClient"],
   "mcp.servers.save": ["config", "newOAuthClient"],
+  "mcp.servers.addAccount": ["newOAuthClient"],
 };
 
 /** The saved client a successful server save created, recorded besides the server's own event. */

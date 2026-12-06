@@ -14,6 +14,7 @@ import { createDb, lockOwner, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
+import { rehomeItemsLeaving } from "../spaces/name-claims.js";
 
 const enabled = process.env.VERIFY_DATABASE === "1" && Boolean(process.env.DATABASE_URL);
 
@@ -145,6 +146,22 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       await expect(rpc.mcp.servers.addAccount({ id: work.id, name: "Home" })).rejects.toThrow(
         "This MCP server cannot have other accounts.",
       );
+      // A plugin's server is removed and placed with its plugin, which would leave accounts behind.
+      const plugin = await prisma.capabilityInstall.create({
+        data: {
+          spaceId: actor.spaceId,
+          userId: actor.userId,
+          kind: "plugin",
+          name: "Mail",
+          source: "test",
+        },
+      });
+      await prisma.mcpServer.update({ where: { id: gmail.id }, data: { installId: plugin.id } });
+      await expect(rpc.mcp.servers.addAccount({ id: gmail.id, name: "Home" })).rejects.toThrow(
+        "This MCP server cannot have other accounts.",
+      );
+      await prisma.mcpServer.update({ where: { id: gmail.id }, data: { installId: null } });
+      await prisma.capabilityInstall.delete({ where: { id: plugin.id } });
       // Removing the server leaves its accounts as servers of their own.
       await rpc.mcp.servers.remove({ id: gmail.id });
       const [left] = await rpc.mcp.servers.list();
@@ -311,6 +328,87 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       expect(moved.allSpaces).toBe(false);
       expect(moved.availableIn.map((entry) => entry.spaceId)).not.toContain(newSpaceId);
     }));
+
+  it("keeps a server and its accounts together when their Space is deleted", async () => {
+    const [doomed, kept] = [`mcp-accounts-doomed-${suffix}`, `mcp-accounts-kept-${suffix}`];
+    await runAsSystem("mcp accounts fixture", async () => {
+      for (const [id, name] of [
+        [doomed, "Doomed"],
+        [kept, "Kept"],
+      ] as const) {
+        await prisma.space.create({
+          data: { id, organizationId, name, createdByUserId: actor.userId },
+        });
+        await prisma.spaceMember.create({
+          data: {
+            id: `${actor.userId}-${id}`,
+            organizationId,
+            spaceId: id,
+            userId: actor.userId,
+            createdAt: new Date(),
+          },
+        });
+      }
+    });
+    const there = { ...actor, spaceId: doomed };
+    const addWithAccount = (slug: string) =>
+      runAsTenant(there, async () => {
+        const rpc = createRouterClient(
+          createRouter({
+            prisma,
+            secrets,
+            mcpOAuth: new McpOAuthBroker(prisma, secrets),
+            remoteConnectors: {
+              resolveHostname: async () => [{ address: "203.0.113.10", family: 4 }],
+            },
+            events: { notify: vi.fn() },
+            jobs: { enqueue: vi.fn(async () => undefined) },
+            env: { webOrigin: "http://localhost:5173", defaultProvider: "fake" },
+            dataDir: "/tmp/mcp-accounts-db-test",
+          } as unknown as RouterDeps),
+          { context: { actor: there } },
+        );
+        const server = await rpc.mcp.servers.create({
+          slug,
+          name: slug,
+          transport: "streamable_http",
+          endpoint: `https://${slug}.example.test/mcp`,
+          headers: {},
+        });
+        const account = await rpc.mcp.servers.addAccount({ id: server.id, name: "Work" });
+        return [server.id, account.id];
+      });
+    const moving = await addWithAccount("rehomed");
+    const blocked = await addWithAccount("stranded");
+    const homes = (ids: string[]) =>
+      runAsSystem("mcp accounts fixture", async () =>
+        (await prisma.mcpServer.findMany({ where: { id: { in: ids } } })).map((row) => row.spaceId),
+      );
+    // Servers in every Space move to the member's first other one.
+    const home = await runAsSystem("mcp accounts fixture", async () => {
+      const first = await prisma.spaceMember.findFirstOrThrow({
+        where: { userId: actor.userId, spaceId: { not: doomed } },
+        orderBy: { createdAt: "asc" },
+      });
+      // The second server's account cannot move: its name is taken where it would go.
+      const taken = await prisma.mcpServer.findUniqueOrThrow({ where: { id: blocked[1]! } });
+      await prisma.mcpServer.create({
+        data: {
+          spaceId: first.spaceId,
+          userId: actor.userId,
+          slug: taken.slug,
+          name: "Taken",
+          transport: "streamable_http",
+          endpoint: "https://taken.example.test/mcp",
+        },
+      });
+      return first.spaceId;
+    });
+
+    await runAsSystem("mcp accounts fixture", () => rehomeItemsLeaving(prisma, doomed));
+    expect(await homes(moving)).toEqual([home, home]);
+    expect(await homes(blocked)).toEqual([doomed, doomed]);
+  });
 
   it("moves an account added while its server's Spaces change", () =>
     runAsTenant(actor, async () => {
