@@ -182,4 +182,20 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         secret: { spaceId: actor.spaceId },
       });
     }));
+
+  it("keeps an account of a disabled server off, so no bot can use it", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const drive = await rpc.mcp.servers.create({
+        slug: "drive",
+        name: "Drive",
+        transport: "streamable_http",
+        endpoint: "https://drive.example.test/mcp",
+        headers: {},
+      });
+      await prisma.mcpServer.update({ where: { id: drive.id }, data: { enabled: false } });
+
+      const team = await rpc.mcp.servers.addAccount({ id: drive.id, name: "Team" });
+      expect(team).toMatchObject({ accountOfId: drive.id, enabled: false });
+    }));
 });

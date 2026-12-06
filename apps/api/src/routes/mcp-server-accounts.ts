@@ -73,18 +73,21 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
         "BAD_REQUEST",
         "Add accounts to this MCP server from the Space it was added in.",
       );
-    const name = `${parent.name.slice(0, 117 - input.name.length).trim()} (${input.name})`;
-    const config = McpServerConfigInput.parse({
-      slug: accountSlug(parent.slug, input.name),
-      name,
-      description: parent.description,
-      transport: parent.transport,
-      endpoint: parent.endpoint,
-      verbatimResults: parent.verbatimResults,
-      headers: input.headers,
-      oauthClient: input.oauthClient,
-      oauthClientRefId: input.oauthClientRefId,
-    });
+    const accountConfig = (server: typeof parent) =>
+      McpServerConfigInput.parse({
+        slug: accountSlug(server.slug, input.name),
+        name: `${server.name.slice(0, 117 - input.name.length).trim()} (${input.name})`,
+        description: server.description,
+        transport: server.transport,
+        endpoint: server.endpoint,
+        verbatimResults: server.verbatimResults,
+        // An account of a disabled server stays off until the user turns it on.
+        enabled: server.enabled,
+        headers: input.headers,
+        oauthClient: input.oauthClient,
+        oauthClientRefId: input.oauthClientRefId,
+      });
+    const config = accountConfig(parent);
     // A refused save drops the credentials stored for it, a new saved client's included.
     const row = await withNewMcpOAuthClient(deps, actor, input.newOAuthClient, async (link) => {
       const stored = await prepareMcpServer(actor, config);
@@ -104,14 +107,16 @@ export function mcpServerAccountRoutes(ctx: RouterContext) {
           if (
             current.spaceId !== parent.spaceId ||
             current.slug !== parent.slug ||
+            current.transport !== parent.transport ||
             current.endpoint !== parent.endpoint
           )
             throw new ClientError("CONFLICT", "This MCP server changed. Try again.");
           const oauthClientRefId = await link(tx);
+          const locked = accountConfig(current);
           const row = await insertMcpServer(
             tx,
             actor,
-            oauthClientRefId ? { ...config, oauthClientRefId } : config,
+            oauthClientRefId ? { ...locked, oauthClientRefId } : locked,
             stored,
             {
               // The account is where its parent is and keeps the parent's bots and tool limits.
