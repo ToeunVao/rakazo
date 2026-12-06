@@ -236,7 +236,7 @@ export function McpServerForm({
   bots,
   assignmentsReady,
   organizationName,
-  savedClients = [],
+  savedClients,
   oauthClientIdInput,
   onBack,
   onSave,
@@ -252,7 +252,7 @@ export function McpServerForm({
   assignmentsReady: boolean;
   /** The organization a new server can be added for, when the member may do so. */
   organizationName: string | null;
-  /** Personal saved OAuth clients available for reuse. */
+  /** Personal saved OAuth clients available for reuse, unset until the API lists them. */
   savedClients?: McpOAuthClientSummary[];
   oauthClientIdInput: RefObject<HTMLInputElement | null>;
   onBack: () => void;
@@ -260,14 +260,15 @@ export function McpServerForm({
 }) {
   const { t } = useLingui();
   const duplicateNames = duplicateEnvNames(draft.envRows);
-  const personal = !draft.organization && !editing?.organization;
-  const availableSavedClients = personal
-    ? draft.transport === "stdio"
-      ? savedClients.filter(
+  // Only an API that lists saved clients keeps a new one; an older one drops it unsaved.
+  const personalClients = draft.organization || editing?.organization ? undefined : savedClients;
+  const canSaveClients = Boolean(personalClients);
+  const availableSavedClients =
+    draft.transport === "stdio"
+      ? (personalClients ?? []).filter(
           (client) => Boolean(client.authorizationServer) || client.id === draft.oauthClientRefId,
         )
-      : savedClients
-    : [];
+      : (personalClients ?? []);
 
   function update(patch: Partial<McpServerDraft>) {
     setDraft((current) => ({ ...current, ...patch }));
@@ -342,7 +343,7 @@ export function McpServerForm({
           onValueChange={(value) => {
             const transport = value as McpTransport;
             const selectedClient = draft.oauthClientRefId
-              ? savedClients.find((client) => client.id === draft.oauthClientRefId)
+              ? savedClients?.find((client) => client.id === draft.oauthClientRefId)
               : undefined;
             const dropRef =
               transport === "stdio" && selectedClient && !selectedClient.authorizationServer;
@@ -640,7 +641,7 @@ export function McpServerForm({
                         onFocus={(e) => e.target.select()}
                       />
                     </Field>
-                    {personal ? (
+                    {canSaveClients ? (
                       <>
                         <Field orientation="horizontal">
                           <Checkbox
@@ -701,7 +702,7 @@ export function McpServerForm({
         disabled={
           saving ||
           (draft.transport === "stdio" && duplicateNames.size > 0) ||
-          (personal && !mcpSavedOAuthClientValid(draft)) ||
+          (canSaveClients && !mcpSavedOAuthClientValid(draft)) ||
           (editing !== null &&
             !mcpHeaderEditValid(editing.headerKeys, draft.headerName, draft.headerValue))
         }

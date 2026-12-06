@@ -10,6 +10,7 @@ import {
   sameMcpServerAccess,
 } from "@rakazo/core";
 import { fetchFresh, writeSaved } from "@rakazo/core/query";
+import { bestEffort } from "@rakazo/logging/best-effort";
 import {
   Button,
   Dialog,
@@ -128,6 +129,8 @@ export function McpServersOverlay({
   const oauthClientsQuery = useQuery(oauthClientsOptions);
   const mcpBrowser = desktopBridge()?.mcpBrowser;
   const servers = serversQuery.data ?? [];
+  // compat-shim(after v0.20.0): an API without saved OAuth clients fails this read; the overlay works
+  // on without them.
   const savedClients = oauthClientsQuery.data ?? [];
   const spaceCount = useOwnSpaces().length;
   const { organizations, activeOrganizationId } = useOrganizations();
@@ -151,11 +154,7 @@ export function McpServersOverlay({
   }, [bots, assignmentsQuery.data]);
   // replace() overwrites a bot's whole list, so changes wait for a read of every assignment.
   const assignmentsReady = assignmentsQuery.isSuccess && !assignmentsQuery.isFetching;
-  const loadFailed =
-    serversQuery.isError ||
-    botsQuery.isError ||
-    assignmentsQuery.isError ||
-    oauthClientsQuery.isError;
+  const loadFailed = serversQuery.isError || botsQuery.isError || assignmentsQuery.isError;
   // A change sends the whole list of bots, so the next one waits until this one is shown.
   const agentsSave = useSave({
     save: async (input: AgentAccess & { id: string }, client) => {
@@ -189,7 +188,7 @@ export function McpServersOverlay({
       fetchFresh(queryClient, serversOptions),
       fetchFresh(queryClient, botsOptions),
       fetchFresh(queryClient, assignmentsOptions),
-      fetchFresh(queryClient, oauthClientsOptions),
+      bestEffort("read saved OAuth clients", fetchFresh(queryClient, oauthClientsOptions)),
     ]);
   }
 
@@ -647,7 +646,7 @@ export function McpServersOverlay({
               bots={bots}
               assignmentsReady={assignmentsReady}
               organizationName={organizationName}
-              savedClients={savedClients}
+              savedClients={oauthClientsQuery.data}
               oauthClientIdInput={oauthClientIdInput}
               onBack={resetForm}
               onSave={() => void saveServer()}

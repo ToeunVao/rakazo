@@ -1273,6 +1273,51 @@ it("saves a newly entered OAuth client for reuse and attaches it to the server",
   }
 });
 
+it("keeps a typed OAuth client on the server when an older API has no saved clients", async () => {
+  const createdServer = { ...oauthServer("Gmail"), oauthStatus: "none" } as McpServer;
+  mocks.list.mockReset().mockResolvedValueOnce([]).mockResolvedValue([createdServer]);
+  mocks.create.mockReset().mockResolvedValue(createdServer);
+  oauthClientMocks.list.mockReset().mockRejectedValue(new Error("Unknown procedure"));
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const type = (selector: string, value: string) => {
+    const input = host.querySelector<HTMLInputElement>(selector)!;
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find((item) => item.textContent === label);
+  try {
+    await act(async () => root.render(overlay()));
+    await vi.waitFor(() => expect(oauthClientMocks.list).toHaveBeenCalled());
+    await vi.waitFor(() => expect(button("Advanced")).toBeDefined());
+    expect(host.textContent).not.toContain("Could not load MCP servers");
+    await act(async () => button("Advanced")?.click());
+    await act(async () => {
+      type("#mcp-name", "Gmail");
+      type("#mcp-endpoint", "https://gmail.example.test/mcp");
+      type("#mcp-oauth-client-id", "cid-work");
+      type("#mcp-oauth-client-secret", "secret-work");
+    });
+    expect(host.querySelector("#mcp-save-oauth-client")).toBeNull();
+    await act(async () => button("Add server")?.click());
+    await vi.waitFor(() =>
+      expect(mocks.create).toHaveBeenCalledWith(
+        expect.objectContaining({
+          oauthClient: expect.objectContaining({
+            clientId: "cid-work",
+            clientSecret: "secret-work",
+          }),
+        }),
+      ),
+    );
+    expect(mocks.create.mock.calls[0]?.[0].newOAuthClient).toBeUndefined();
+    expect(host.textContent).not.toContain("Could not load MCP servers");
+  } finally {
+    await act(async () => root.unmount());
+  }
+});
+
 it("manages saved OAuth clients: rename and delete with linked server count confirmation", async () => {
   const savedClient = {
     id: "client-1",

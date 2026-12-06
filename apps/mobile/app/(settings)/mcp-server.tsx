@@ -62,7 +62,8 @@ function McpServerScreen({ id }: { id: string }) {
   const assignments = useScreenQuery(assignmentsRead, { onForeground: false });
   const oauthClientsQuery = useScreenQuery(oauthClientsRead, { onForeground: false });
   const server = servers.data?.find((item) => item.id === id) ?? null;
-  // An API without saved OAuth clients fails this read; the screen works on without them.
+  // compat-shim(after v0.20.0): an API without saved OAuth clients fails this read; the screen works
+  // on without them.
   const savedClientsSupported = Array.isArray(oauthClientsQuery.data);
   const savedClients = oauthClientsQuery.data ?? [];
   // An older API leaves `manageable` out, and every server it lists is the member's own.
