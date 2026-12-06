@@ -504,6 +504,27 @@ describe("MCP saved OAuth clients API", () => {
     expect(h.servers.get(srv.id)!.secretId).toBeNull();
   });
 
+  it("removes a linked saved OAuth client when the update sends a null client", async () => {
+    const h = harness();
+    const saved = await h.client.mcp.oauthClients.create({ name: "Google", clientId: "cid-saved" });
+    const config = {
+      slug: "gmail",
+      name: "Gmail",
+      transport: "streamable_http" as const,
+      endpoint: "https://gmail.example.test/mcp",
+    };
+    const srv = await h.client.mcp.servers.create({ ...config, oauthClientRefId: saved.id });
+    h.deletedSessions.length = 0;
+
+    const updated = await h.client.mcp.servers.update({
+      id: srv.id,
+      config: { ...config, oauthClient: null },
+    });
+    expect(updated).toMatchObject({ oauthClientRefId: null, oauthClientId: null });
+    expect(h.servers.get(srv.id)!.oauthClientRefId).toBeNull();
+    expect(h.deletedSessions).toHaveLength(1);
+  });
+
   it("accepts a bound saved OAuth client for stdio templates and rejects an unbound one", async () => {
     const h = harness();
     const unbound = await h.client.mcp.oauthClients.create({

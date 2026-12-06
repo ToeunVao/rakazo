@@ -151,10 +151,11 @@ async function nextOAuthClientRef(
       linked: true,
     };
   }
+  // An inline client replaces a saved one, and null removes whichever the server uses.
   const nextRefId =
     "oauthClientRefId" in config && config.oauthClientRefId !== undefined
       ? config.oauthClientRefId
-      : "oauthClient" in config && config.oauthClient
+      : "oauthClient" in config && config.oauthClient !== undefined
         ? null
         : (existing.oauthClientRefId ?? null);
   const refChanged = nextRefId !== (existing.oauthClientRefId ?? null);
