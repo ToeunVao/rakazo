@@ -19,6 +19,17 @@ type McpOAuthClientDraft = {
   oauthClientName: string;
 };
 
+/** A saved client picked in a draft and then deleted elsewhere leaves the custom fields to fill
+ * in. An unread list, as from an API without saved clients, keeps the pick. */
+export function liveSavedClientRef(
+  refId: string | null,
+  savedClients: McpOAuthClientSummary[] | undefined,
+): string | null {
+  return refId && savedClients && !savedClients.some((client) => client.id === refId)
+    ? null
+    : refId;
+}
+
 /** The OAuth client a server or account signs in with: a saved one, or one typed in. */
 export function McpOAuthClientGroup({
   draft,

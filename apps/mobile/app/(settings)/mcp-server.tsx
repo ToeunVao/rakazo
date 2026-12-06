@@ -18,7 +18,10 @@ import { useEffect, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
 import { McpHeaderGroup } from "../../components/integrations/mcp-header-group";
-import { McpOAuthClientGroup } from "../../components/integrations/mcp-oauth-client-group";
+import {
+  liveSavedClientRef,
+  McpOAuthClientGroup,
+} from "../../components/integrations/mcp-oauth-client-group";
 import { McpServerAccountScreen } from "../../components/integrations/mcp-server-account-screen";
 import { ToolPermissions } from "../../components/integrations/tool-permissions";
 import { NativeActionButton } from "../../components/native/native-action-button";
@@ -110,13 +113,8 @@ function McpServerScreen({ id }: { id: string }) {
     access: savedAccess,
     ...edits,
   };
-  // A saved client picked here and then deleted elsewhere leaves the custom fields to fill in.
-  if (
-    edits.oauthClientRefId &&
-    savedClientsSupported &&
-    !savedClients.some((client) => client.id === edits.oauthClientRefId)
-  )
-    draft.oauthClientRefId = null;
+  if (edits.oauthClientRefId)
+    draft.oauthClientRefId = liveSavedClientRef(edits.oauthClientRefId, oauthClientsQuery.data);
   const remote = server ? server.transport !== "stdio" : false;
   const accounts = (servers.data ?? []).filter((item) => item.accountOfId === id);
   const takesAccounts = Boolean(server && mcpServerTakesAccounts(server, selectedSpaceId()));
@@ -250,7 +248,8 @@ function McpServerScreen({ id }: { id: string }) {
                 onPress={() => setToolsOpen((open) => !open)}
               />
             ) : null}
-            {manageable && remote && mcpServerNeedsSignIn(server) ? (
+            {/* Without a client ID sign-in is refused; its fields are under Advanced. */}
+            {manageable && remote && state !== "needs_client" && mcpServerNeedsSignIn(server) ? (
               <SettingsRow
                 key="sign-in"
                 title={server.oauthStatus === "reconnect" ? t`Reconnect` : t`Connect`}

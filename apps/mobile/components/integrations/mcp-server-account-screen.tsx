@@ -14,7 +14,7 @@ import { useScreenQuery } from "../../lib/query/screen-query";
 import { NativeActionButton } from "../native/native-action-button";
 import { SettingsGroup, SettingsInputRow } from "../settings/settings-group";
 import { McpHeaderGroup } from "./mcp-header-group";
-import { McpOAuthClientGroup } from "./mcp-oauth-client-group";
+import { liveSavedClientRef, McpOAuthClientGroup } from "./mcp-oauth-client-group";
 
 const emptyDraft = {
   name: "",
@@ -44,7 +44,11 @@ export function McpServerAccountScreen({ id }: { id: string }) {
   const server = servers.data?.find((item) => item.id === id) ?? null;
   const parentHeader = server?.headerKeys[0] ?? "";
   const loadFailure = servers.error ?? oauthClients.error;
-  const [draft, setDraft] = useState<Draft>(emptyDraft);
+  const [edits, setDraft] = useState<Draft>(emptyDraft);
+  const draft = {
+    ...edits,
+    oauthClientRefId: liveSavedClientRef(edits.oauthClientRefId, oauthClients.data),
+  };
   const failure = (error: Error) => errorText(error, t`Could not add account`);
   const add = useSave({
     save: (next: Draft, send) =>

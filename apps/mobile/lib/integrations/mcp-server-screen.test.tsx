@@ -429,6 +429,20 @@ it("asks for the OAuth client secret only once a client ID is typed", async () =
   ]);
 });
 
+it("offers the OAuth client fields instead of a sign-in the server would refuse", async () => {
+  server = {
+    ...remote,
+    accountOfId: "srv-parent",
+    oauthStatus: "none",
+    health: { ...remote.health, status: "error", code: "MCP_OAUTH_CLIENT_REQUIRED", toolCount: 0 },
+  };
+  await render();
+  expect(container.textContent).toContain("Needs an OAuth client ID");
+  expect(container.textContent).not.toContain("Connect");
+  await tap("Advanced: In use");
+  expect(container.querySelector('input[aria-label="OAuth client ID (optional)"]')).not.toBeNull();
+});
+
 it("goes back when the server was deleted elsewhere", async () => {
   const read = vi.mocked(rpc).getMockImplementation();
   vi.mocked(rpc).mockImplementation(((path: string, ...rest: unknown[]) =>
