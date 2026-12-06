@@ -690,7 +690,7 @@ export function McpOAuthClientFields({
                     autoComplete="off"
                     value={draft.oauthAuthorizationServer}
                     onChange={(e) => update({ oauthAuthorizationServer: e.target.value })}
-                    placeholder="https://accounts.google.com"
+                    placeholder="https://auth.example.com"
                   />
                 </Field>
               ) : null}

@@ -1,6 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
-import { EncryptedSecretStore, McpOAuthBroker, withSecretPersistence } from "@rakazo/adapters";
+import {
+  EncryptedSecretStore,
+  lockMcpOAuthMaterial,
+  McpOAuthBroker,
+  withSecretPersistence,
+} from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
 import { pollUntil } from "@rakazo/core";
 import { deferred } from "@rakazo/core/test-async";
@@ -257,6 +262,12 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         availableIn: [{ spaceId: otherSpaceId }],
         secret: { spaceId: null },
       });
+      // One added now says where it is, not just its home Space.
+      const personal = await rpc.mcp.servers.addAccount({ id: journal.id, name: "Personal" });
+      expect(personal.availability).toEqual({
+        allSpaces: false,
+        spaceIds: [actor.spaceId, otherSpaceId],
+      });
       await rpc.availability.set({
         kind: "mcpServer",
         id: journal.id,
@@ -397,6 +408,66 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
         }),
       );
       expect(account.availableIn).toEqual([{ spaceId: laterSpaceId }]);
+    }));
+
+  it("takes each account's credential lock before moving it with its server", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const ledger = await rpc.mcp.servers.create({
+        slug: "ledger",
+        name: "Ledger",
+        transport: "streamable_http",
+        endpoint: "https://ledger.example.test/mcp",
+        headers: {},
+      });
+      const team = await rpc.mcp.servers.addAccount({
+        id: ledger.id,
+        name: "Team",
+        headers: { "X-Api-Key": "team-key" },
+      });
+      // A credential write on the account, as an address change makes, holds its lock.
+      const held = deferred();
+      const release = deferred();
+      const writing = runAsSystem("mcp accounts fixture", () =>
+        db.prisma.$transaction(
+          async (tx) => {
+            await lockMcpOAuthMaterial(tx, team.id);
+            held.resolve();
+            await release.promise;
+          },
+          { timeout: 30_000 },
+        ),
+      );
+      await held.promise;
+      const placing = rpc.availability.set({
+        kind: "mcpServer",
+        id: ledger.id,
+        allSpaces: false,
+        spaceIds: [actor.spaceId],
+      });
+      placing.catch(() => undefined);
+      await pollUntil(
+        async () => {
+          const [row] = await runAsSystem(
+            "mcp accounts fixture",
+            () =>
+              db.prisma.$queryRaw<Array<{ waiting: number }>>`
+              SELECT count(*)::int AS waiting FROM pg_locks
+              WHERE locktype = 'advisory' AND NOT granted AND objsubid = 2
+                AND classid::bigint = (hashtext('mcp-oauth-material')::bigint & 4294967295)
+                AND objid::bigint = (hashtext(${team.id})::bigint & 4294967295)`,
+          );
+          return (row?.waiting ?? 0) > 0;
+        },
+        { intervalMs: 20, timeoutMs: 10_000, waitingFor: "the availability change to wait" },
+      );
+      release.resolve();
+      await writing;
+      await placing;
+      const account = await runAsSystem("mcp accounts fixture", () =>
+        prisma.mcpServer.findUniqueOrThrow({ where: { id: team.id } }),
+      );
+      expect(account.allSpaces).toBe(false);
     }));
 
   it("keeps an account of a disabled server off, so no bot can use it", () =>

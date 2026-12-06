@@ -1,4 +1,5 @@
 import { ORPCError } from "@orpc/server";
+import { lockMcpOAuthMaterial } from "@rakazo/adapters";
 import type { AccountItem, Actor, AvailabilityKind, SpaceAvailability } from "@rakazo/contracts";
 import { ClientError } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
@@ -125,8 +126,15 @@ async function place(
     if (kind === "mcpServer") {
       // Adding an account holds this lock, so the list below has every account of the server.
       await lockOwner(tx, actor.userId, "names:mcpServer");
-      const server = await tx.mcpServer.findUniqueOrThrow({ where: { id: item.id } });
       // An account goes wherever its server does, in every Space.
+      const accountIds = await tx.mcpServer.findMany({
+        where: { accountOfId: item.id, userId: actor.userId },
+        select: { id: true },
+      });
+      // Each row's secret is rewritten below; in id order, as an address change takes them.
+      for (const id of [item.id, ...accountIds.map((row) => row.id)].sort())
+        await lockMcpOAuthMaterial(tx, id);
+      const server = await tx.mcpServer.findUniqueOrThrow({ where: { id: item.id } });
       const accounts = await tx.mcpServer.findMany({
         where: { accountOfId: server.id, userId: actor.userId },
       });

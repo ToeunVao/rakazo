@@ -18,14 +18,23 @@ import type { RouterContext } from "./context.js";
 
 const ACCOUNT_COPY_REASON = "copy the member's own bots and tool rules to their new MCP account";
 
-/** The parent's slug shortened to make room for the label's, so the two never collide. A label
+const shortHash = (value: string, length: number) =>
+  createHash("sha256").update(value).digest("hex").slice(0, length);
+
+/** The parent's slug shortened to make room for the label's, so the two never collide; once
+ * shortened it keeps a hash of the whole, so parents alike only at the start stay apart. A label
  * with no Latin letters or digits gets a hash of itself, so the same label always gives the same
  * slug and a second account of that name is refused. */
 export function accountSlug(parentSlug: string, label: string): string {
   const own = /[a-z0-9]/i.test(label)
     ? deriveMcpSlug(label).slice(0, 40)
-    : `account-${createHash("sha256").update(label.trim().normalize("NFKC").toLowerCase()).digest("hex").slice(0, 10)}`;
-  return `${parentSlug.slice(0, 63 - own.length)}-${own}`;
+    : `account-${shortHash(label.trim().normalize("NFKC").toLowerCase(), 10)}`;
+  const room = 63 - own.length;
+  const parent =
+    parentSlug.length > room
+      ? `${parentSlug.slice(0, room - 7)}-${shortHash(parentSlug, 6)}`
+      : parentSlug;
+  return `${parent}-${own}`;
 }
 
 /** The member's approval rules for the parent's tools, in every Space and account-wide, also

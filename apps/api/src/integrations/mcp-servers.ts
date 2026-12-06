@@ -460,7 +460,7 @@ export function createMcpServers(deps: RouterDeps, mcpOAuth: McpOAuthBroker) {
       await tx.mcpServerSpace.createMany({
         data: further.map((spaceId) => ({ serverId: row.id, spaceId, userId: actor.userId })),
       });
-    return row;
+    return { ...row, availableIn: further.map((spaceId) => ({ spaceId })) };
   };
   const announceMcpServer = async (row: McpServerRow, actor: Actor) => {
     const oauth = await mcpOAuth.summaryFor(row, actor);
