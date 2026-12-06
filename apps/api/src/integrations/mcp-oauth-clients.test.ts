@@ -276,96 +276,34 @@ function harness(options: { organizationId?: string | null; isAdmin?: boolean } 
 }
 
 describe("MCP saved OAuth clients API", () => {
-  it("creates, lists without exposing secrets, renames without clearing tokens, rotates credentials, and deletes cleanly", async () => {
+  // Listing, renaming, rotating and removing a linked client are covered against PostgreSQL in
+  // mcp-oauth-clients.postgres.test.ts.
+  it("never returns a saved client's secret, and a new client ID needs its own secret but keeps the issuer", async () => {
     const h = harness();
     const created = await h.client.mcp.oauthClients.create({
       name: "Google (Personal)",
       clientId: "cid-google-1",
       clientSecret: "secret-google-1",
-      scope: "openid email",
+      authorizationServer: "https://accounts.google.example.test",
     });
-    expect(created).toMatchObject({
-      name: "Google (Personal)",
-      clientId: "cid-google-1",
-      hasSecret: true,
-      authorizationServer: null,
-      serverCount: 0,
-    });
+    expect(created).toMatchObject({ hasSecret: true, serverCount: 0 });
     expect(JSON.stringify(created)).not.toContain("secret-google-1");
 
-    // Link a server with an active OAuth grant.
-    const server = await h.client.mcp.servers.create({
-      slug: "gmail",
-      name: "Gmail",
-      transport: "streamable_http",
-      endpoint: "https://gmail.example.test/mcp",
-      oauthClientRefId: created.id,
-    });
-    expect(server).toMatchObject({
-      oauthClientId: "cid-google-1",
-      oauthClientRefId: created.id,
-      oauthClientName: "Google (Personal)",
-    });
-
-    // Simulate connected OAuth tokens on the server.
-    h.secrets.set("srv-oauth-sec", {
-      id: "srv-oauth-sec",
-      ciphertext: "cipher-srv-oauth",
-      plaintext: JSON.stringify({
-        oauth: { tokens: { access_token: "live-token", token_type: "Bearer" } },
-      }),
-    });
-    h.servers.get(server.id)!.secretId = "srv-oauth-sec";
-    h.oauthClients.get(created.id)!.authorizationServer = "https://accounts.google.example.test/";
-
-    const listed = await h.client.mcp.oauthClients.list();
-    expect(listed).toHaveLength(1);
-    expect(listed[0]).toMatchObject({ name: "Google (Personal)", serverCount: 1, hasSecret: true });
-
-    // Rename ONLY: linked server keeps its OAuth tokens and revision!
-    const renamed = await h.client.mcp.oauthClients.update({
-      id: created.id,
-      name: "Google (Main)",
-    });
-    expect(renamed.name).toBe("Google (Main)");
-    expect(h.servers.get(server.id)!.revision).toBe(1);
-    expect(h.secrets.get("srv-oauth-sec")?.plaintext).toContain("live-token");
-
-    // Rotate clientSecret: linked server's OAuth tokens are cleared and revision increments!
-    const rotated = await h.client.mcp.oauthClients.update({
-      id: created.id,
-      clientSecret: "secret-google-2",
-    });
-    expect(rotated.hasSecret).toBe(true);
-    expect(rotated.authorizationServer).toBe("https://accounts.google.example.test/");
-    expect(h.servers.get(server.id)!.revision).toBe(2);
-    const afterRotateSecret = h.secrets.get(h.servers.get(server.id)!.secretId!)!;
-    expect(JSON.parse(afterRotateSecret.plaintext).oauth).toBeUndefined();
-    expect(JSON.parse(afterRotateSecret.plaintext).oauthGeneration).toBe(1);
-
-    // A new client ID never keeps the old client's secret.
     await expect(
       h.client.mcp.oauthClients.update({ id: created.id, clientId: "cid-google-2" }),
     ).rejects.toThrow("when changing the client ID");
-    expect(h.servers.get(server.id)!.revision).toBe(2);
 
-    // A new client ID keeps the issuer, which a stdio server cannot rediscover.
+    // A stdio server cannot rediscover the issuer, so a new client ID keeps it.
     const changedId = await h.client.mcp.oauthClients.update({
       id: created.id,
       clientId: "cid-google-2",
-      clientSecret: "secret-google-3",
+      clientSecret: "secret-google-2",
     });
-    expect(changedId.clientId).toBe("cid-google-2");
-    expect(changedId.authorizationServer).toBe("https://accounts.google.example.test/");
-    expect(h.servers.get(server.id)!.revision).toBe(3);
-
-    // Remove detaches server, bumps revision, and removes the client and its secret.
-    const clientSecretId = h.oauthClients.get(created.id)!.secretId!;
-    await h.client.mcp.oauthClients.remove({ id: created.id });
-    expect(h.oauthClients.has(created.id)).toBe(false);
-    expect(h.secrets.has(clientSecretId)).toBe(false);
-    expect(h.servers.get(server.id)!.oauthClientRefId).toBeNull();
-    expect(h.servers.get(server.id)!.revision).toBe(4);
+    expect(changedId).toMatchObject({
+      clientId: "cid-google-2",
+      authorizationServer: "https://accounts.google.example.test/",
+    });
+    expect(JSON.stringify(changedId)).not.toContain("secret-google-2");
   });
 
   it("rejects attaching a personal saved OAuth client to an organization MCP server", async () => {
