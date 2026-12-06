@@ -123,6 +123,8 @@ async function place(
       return;
     }
     if (kind === "mcpServer") {
+      // Adding an account holds this lock, so the list below has every account of the server.
+      await lockOwner(tx, actor.userId, "names:mcpServer");
       const server = await tx.mcpServer.findUniqueOrThrow({ where: { id: item.id } });
       // An account goes wherever its server does, in every Space.
       const accounts = await tx.mcpServer.findMany({

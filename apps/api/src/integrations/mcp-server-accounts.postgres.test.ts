@@ -2,8 +2,10 @@ import { randomUUID } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
 import { EncryptedSecretStore, McpOAuthBroker, withSecretPersistence } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { pollUntil } from "@rakazo/core";
+import { deferred } from "@rakazo/core/test-async";
 import type { PrismaClient } from "@rakazo/db";
-import { createDb, runAsSystem, runAsTenant } from "@rakazo/db";
+import { createDb, lockOwner, runAsSystem, runAsTenant } from "@rakazo/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import type { RouterDeps } from "../router.js";
 import { createRouter } from "../router.js";
@@ -297,6 +299,104 @@ describe.skipIf(!enabled)("MCP server accounts (PostgreSQL)", () => {
       const moved = await account();
       expect(moved.allSpaces).toBe(false);
       expect(moved.availableIn.map((entry) => entry.spaceId)).not.toContain(newSpaceId);
+    }));
+
+  it("moves an account added while its server's Spaces change", () =>
+    runAsTenant(actor, async () => {
+      const rpc = client();
+      const laterSpaceId = `mcp-accounts-later-${suffix}`;
+      await runAsSystem("mcp accounts fixture", async () => {
+        await prisma.space.create({
+          data: { id: laterSpaceId, organizationId, name: "Later", createdByUserId: actor.userId },
+        });
+        await prisma.member.createMany({
+          data: {
+            id: `${actor.userId}-m`,
+            organizationId,
+            userId: actor.userId,
+            role: "owner",
+            createdAt: new Date(),
+          },
+          skipDuplicates: true,
+        });
+        await prisma.spaceMember.createMany({
+          data: [actor.spaceId, laterSpaceId].map((spaceId) => ({
+            id: `${actor.userId}-${spaceId}`,
+            organizationId,
+            spaceId,
+            userId: actor.userId,
+            createdAt: new Date(),
+          })),
+          skipDuplicates: true,
+        });
+      });
+      const wiki = await rpc.mcp.servers.create({
+        slug: "wiki",
+        name: "Wiki",
+        transport: "streamable_http",
+        endpoint: "https://wiki.example.test/mcp",
+        headers: {},
+      });
+
+      // An account insert holding the owner's names lock, as adding an account does, until the
+      // availability change below is waiting on it.
+      const inserted = deferred<string>();
+      const release = deferred();
+      const adding = runAsSystem("mcp accounts fixture", () =>
+        db.prisma.$transaction(
+          async (tx) => {
+            await lockOwner(tx, actor.userId, "names:mcpServer");
+            const row = await tx.mcpServer.create({
+              data: {
+                spaceId: actor.spaceId,
+                userId: actor.userId,
+                slug: "wiki-team",
+                name: "Wiki (Team)",
+                transport: "streamable_http",
+                endpoint: "https://wiki.example.test/mcp",
+                accountOfId: wiki.id,
+              },
+            });
+            inserted.resolve(row.id);
+            await release.promise;
+          },
+          { timeout: 30_000 },
+        ),
+      );
+      const accountId = await inserted.promise;
+      const placing = rpc.availability.set({
+        kind: "mcpServer",
+        id: wiki.id,
+        allSpaces: false,
+        spaceIds: [actor.spaceId, laterSpaceId],
+      });
+      placing.catch(() => undefined);
+      const lockKey = `names:mcpServer:${actor.userId}`;
+      await pollUntil(
+        async () => {
+          const [row] = await runAsSystem(
+            "mcp accounts fixture",
+            () =>
+              db.prisma.$queryRaw<Array<{ waiting: number }>>`
+              SELECT count(*)::int AS waiting FROM pg_locks
+              WHERE locktype = 'advisory' AND NOT granted AND objsubid = 1
+                AND ((classid::bigint << 32) | objid::bigint) = hashtextextended(${lockKey}, 0)`,
+          );
+          return (row?.waiting ?? 0) > 0;
+        },
+        { intervalMs: 20, timeoutMs: 10_000, waitingFor: "the availability change to wait" },
+      );
+      release.resolve();
+      await adding;
+      await placing;
+
+      const account = await runAsSystem("mcp accounts fixture", () =>
+        prisma.mcpServer.findUniqueOrThrow({
+          where: { id: accountId },
+          include: { availableIn: { select: { spaceId: true } } },
+        }),
+      );
+      expect(account.availableIn).toEqual([{ spaceId: laterSpaceId }]);
     }));
 
   it("keeps an account of a disabled server off, so no bot can use it", () =>
