@@ -31,6 +31,7 @@ import {
   SettingsRow,
   SettingsSwitch,
 } from "../../components/settings/settings-group";
+import { selectedSpaceId } from "../../lib/api/api";
 import { errorText } from "../../lib/api/user-error";
 import { mobileTokens } from "../../lib/appearance/appearance";
 
@@ -118,7 +119,7 @@ function McpServerScreen({ id }: { id: string }) {
     draft.oauthClientRefId = null;
   const remote = server ? server.transport !== "stdio" : false;
   const accounts = (servers.data ?? []).filter((item) => item.accountOfId === id);
-  const takesAccounts = Boolean(server && mcpServerTakesAccounts(server));
+  const takesAccounts = Boolean(server && mcpServerTakesAccounts(server, selectedSpaceId()));
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);
 
