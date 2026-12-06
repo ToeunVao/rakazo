@@ -552,6 +552,17 @@ export async function updateMcpOAuthClient(
       : {};
 
     const nextClientId = input.clientId ?? existing.clientId;
+    // A secret is issued for one client ID, so a new ID cannot silently keep the old one.
+    if (
+      nextClientId !== existing.clientId &&
+      existingPayload.client_secret &&
+      input.clientSecret === undefined &&
+      !input.clearSecret
+    )
+      throw new ClientError(
+        "BAD_REQUEST",
+        "Enter the new client's secret, or remove the saved secret, when changing the client ID.",
+      );
     const nextPayload = buildPayload({
       clientSecret: input.clearSecret
         ? undefined

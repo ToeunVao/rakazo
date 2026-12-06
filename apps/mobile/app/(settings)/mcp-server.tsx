@@ -107,6 +107,13 @@ function McpServerScreen({ id }: { id: string }) {
     access: savedAccess,
     ...edits,
   };
+  // A saved client picked here and then deleted elsewhere leaves the custom fields to fill in.
+  if (
+    edits.oauthClientRefId &&
+    savedClientsSupported &&
+    !savedClients.some((client) => client.id === edits.oauthClientRefId)
+  )
+    draft.oauthClientRefId = null;
   const remote = server ? server.transport !== "stdio" : false;
   const configChanged = Boolean(server && remote && remoteMcpServerChanged(server, draft));
   const accessChanged = !sameMcpServerAccess(draft.access, savedAccess);

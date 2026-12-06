@@ -596,6 +596,43 @@ it("lets a personal server pick a saved OAuth client or save a new one for reuse
   expect(updates()).toEqual([expect.objectContaining({ oauthClientRefId: "saved-1" })]);
 });
 
+it("falls back to a custom OAuth client when the picked saved one is deleted", async () => {
+  savedClients = [
+    {
+      id: "saved-1",
+      name: "Google (Personal)",
+      clientId: "cid-1",
+      hasSecret: true,
+      authorizationServer: "https://accounts.example.test/",
+      serverCount: 0,
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    },
+    {
+      id: "saved-2",
+      name: "Google (Work)",
+      clientId: "cid-2",
+      hasSecret: false,
+      authorizationServer: null,
+      serverCount: 0,
+      createdAt: "2026-11-01T00:00:00.000Z",
+      updatedAt: "2026-11-01T00:00:00.000Z",
+    },
+  ];
+  await render();
+  await tap("Advanced: In use");
+  await tap("Google (Personal)");
+  savedClients = savedClients.slice(1);
+  await act(async () => queryClient.invalidateQueries());
+  await act(flush);
+  expect(container.querySelector('input[aria-label="OAuth client ID (optional)"]')).not.toBeNull();
+  await type("OAuth client ID (optional)", "cid-custom");
+  expect(await save()).toBe(true);
+  const [config] = updates();
+  expect(config).toMatchObject({ oauthClient: { clientId: "cid-custom" } });
+  expect(config?.oauthClientRefId).toBeUndefined();
+});
+
 it("creates a saved OAuth client when Save for other servers is enabled", async () => {
   await render();
   await tap("Advanced: In use");

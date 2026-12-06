@@ -342,10 +342,17 @@ describe("MCP saved OAuth clients API", () => {
     expect(JSON.parse(afterRotateSecret.plaintext).oauth).toBeUndefined();
     expect(JSON.parse(afterRotateSecret.plaintext).oauthGeneration).toBe(1);
 
+    // A new client ID never keeps the old client's secret.
+    await expect(
+      h.client.mcp.oauthClients.update({ id: created.id, clientId: "cid-google-2" }),
+    ).rejects.toThrow("when changing the client ID");
+    expect(h.servers.get(server.id)!.revision).toBe(2);
+
     // A new client ID keeps the issuer, which a stdio server cannot rediscover.
     const changedId = await h.client.mcp.oauthClients.update({
       id: created.id,
       clientId: "cid-google-2",
+      clientSecret: "secret-google-3",
     });
     expect(changedId.clientId).toBe("cid-google-2");
     expect(changedId.authorizationServer).toBe("https://accounts.google.example.test/");
