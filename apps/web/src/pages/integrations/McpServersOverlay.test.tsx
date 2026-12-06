@@ -1489,3 +1489,49 @@ it("lists a server's accounts under it and adds one with its own header and a sa
     await act(async () => root.unmount());
   }
 });
+
+it("adds an account to a remote server with a remote form after editing a stdio server", async () => {
+  const local = {
+    id: "local",
+    slug: "local",
+    name: "Local",
+    transport: "stdio",
+    endpoint: null,
+    command: "npx",
+    hasArgs: false,
+    envKeys: [],
+    fileKeys: [],
+    headerKeys: [],
+    oauthStatus: "none",
+    oauthClientId: null,
+    health: { status: "ok" },
+    enabled: true,
+  } as unknown as McpServer;
+  mocks.list.mockReset().mockResolvedValue([local, { ...oauthServer("gmail"), name: "Gmail" }]);
+  const host = document.createElement("div");
+  const root = createRoot(host);
+  const button = (label: string) =>
+    Array.from(host.querySelectorAll("button")).find(
+      (item) => item.textContent === label || item.getAttribute("aria-label") === label,
+    );
+  try {
+    await act(async () => root.render(overlay("local")));
+    await vi.waitFor(() => expect(button("Back")).toBeDefined());
+    await act(async () => button("Back")?.click());
+    await vi.waitFor(() => expect(button("Add account")).toBeDefined());
+    await act(async () => button("Add account")?.click());
+    await act(async () => {
+      const input = host.querySelector<HTMLInputElement>("#mcp-oauth-client-id")!;
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(
+        input,
+        "work-client",
+      );
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    expect(host.querySelector("#mcp-oauth-client-id")).not.toBeNull();
+    // The authorization server is asked for a stdio client only; a remote one discovers it.
+    expect(host.querySelector("#mcp-oauth-authorization-server")).toBeNull();
+  } finally {
+    await act(async () => root.unmount());
+  }
+});

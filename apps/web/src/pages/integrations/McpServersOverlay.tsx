@@ -316,9 +316,13 @@ export function McpServersOverlay({
   function startAddingAccount(server: McpServer) {
     resetForm();
     clearError();
-    // The account sends its own value, under the header name its server uses.
-    if (server.headerKeys[0])
-      setDraft((current) => ({ ...current, headerName: server.headerKeys[0]! }));
+    // The form follows its server's transport, and the account sends its own value under the
+    // header name its server uses.
+    setDraft((current) => ({
+      ...current,
+      transport: server.transport,
+      ...(server.headerKeys[0] ? { headerName: server.headerKeys[0] } : {}),
+    }));
     setAccountOf(server);
   }
 
