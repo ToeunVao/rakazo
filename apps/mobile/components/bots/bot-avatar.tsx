@@ -1,5 +1,6 @@
 import { useLingui } from "@lingui/react/macro";
 import type { BotAvatarSet } from "@rakazo/contracts";
+import { decodeOpenBotAvatarValue } from "@rakazo/contracts";
 import type { AvatarEyes, AvatarMotionMode, LogoAvatarActivity } from "@rakazo/core";
 import {
   AVATAR_LID_CLOSE,
@@ -22,11 +23,12 @@ import {
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
   organicAvatarPath,
+  resolveOpenBotAvatarState,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_VIEWBOX,
   usesLogoAvatar,
 } from "@rakazo/core";
-import { memo, useSyncExternalStore } from "react";
+import { memo, useMemo, useSyncExternalStore } from "react";
 import { Image, Pressable, View } from "react-native";
 import Animated, {
   useAnimatedProps,
@@ -41,6 +43,7 @@ import { mobileLogoAvatarActivity } from "../../lib/bots/logo-avatar-activity";
 import { useMobileTokens } from "../../lib/native/native";
 import { NativeSymbol } from "../native/native-symbol";
 import { LogoAvatar } from "./logo-avatar";
+import { OpenBotAvatarNative } from "./open-bot-avatar-native";
 
 const AnimatedRect = Animated.createAnimatedComponent(Rect);
 
@@ -132,6 +135,22 @@ export interface BotAvatarProps {
 
 /** Missing set metadata deliberately preserves every existing avatar. */
 export const BotAvatar = memo(function BotAvatar(props: BotAvatarProps) {
+  const openBotAvatar = useMemo(() => decodeOpenBotAvatarValue(props.color), [props.color]);
+  if (openBotAvatar) {
+    const size = props.size ?? 36;
+    return (
+      <OpenBotAvatarNative
+        config={openBotAvatar}
+        size={size}
+        state={resolveOpenBotAvatarState({
+          status: props.status,
+          activity: props.activity,
+          composing: props.composing,
+        })}
+        animated={size >= 64}
+      />
+    );
+  }
   if (usesLogoAvatar(props)) {
     return <RakazoBotAvatar {...props} />;
   }

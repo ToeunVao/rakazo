@@ -952,3 +952,84 @@ msgstr "លុបបូត"
 
 msgid "Online"
 msgstr "អនឡាញ"
+
+msgid "Avatar Studio"
+msgstr "ស្ទូឌីយោរូបតំណាង"
+
+msgid "Your Bot"
+msgstr "បូតរបស់អ្នក"
+
+msgid "Open Bot Avatar"
+msgstr "Open Bot Avatar"
+
+msgid "Preview expression"
+msgstr "មើលទឹកមុខជាមុន"
+
+msgid "Idle"
+msgstr "ទំនេរ"
+
+msgid "Thinking"
+msgstr "កំពុងគិត"
+
+msgid "Waiting"
+msgstr "កំពុងរង់ចាំ"
+
+msgid "Blocked"
+msgstr "ត្រូវបានរារាំង"
+
+msgid "Body style"
+msgstr "រចនាប័ទ្មរូបរាង"
+
+msgid "Body color"
+msgstr "ពណ៌រូបរាង"
+
+msgid "Eye color"
+msgstr "ពណ៌ភ្នែក"
+
+msgid "Material"
+msgstr "សម្ភារៈ"
+
+msgid "Flat"
+msgstr "រាបស្មើ"
+
+msgid "Glass"
+msgstr "កញ្ចក់"
+
+msgid "Fluffy"
+msgstr "ទន់រលោង"
+
+msgid "Eye size"
+msgstr "ទំហំភ្នែក"
+
+msgid "Eye spacing"
+msgstr "គម្លាតភ្នែក"
+
+msgid "Body depth"
+msgstr "ជម្រៅរូបរាង"
+
+msgid "Eyes must stay inside the avatar body."
+msgstr "ភ្នែកត្រូវស្ថិតនៅខាងក្នុងរូបរាង។"
+
+msgid "Invalid avatar JSON."
+msgstr "JSON រូបតំណាងមិនត្រឹមត្រូវទេ។"
+
+msgid "Import custom avatar JSON"
+msgstr "នាំចូល JSON រូបតំណាងផ្ទាល់ខ្លួន"
+
+msgid "Apply JSON"
+msgstr "អនុវត្ត JSON"
+
+msgid "Generate avatar with AI"
+msgstr "បង្កើតរូបតំណាងដោយ AI"
+
+msgid "Describe your bot avatar (e.g. a playful coffee mug)"
+msgstr "ពិពណ៌នារូបតំណាងបូតរបស់អ្នក (ឧ. ពែងកាហ្វេដ៏រីករាយ)"
+
+msgid "Share AI avatar prompt"
+msgstr "ចែករំលែកពាក្យបញ្ជា AI រូបតំណាង"
+
+msgid "Export avatar JSON"
+msgstr "នាំចេញ JSON រូបតំណាង"
+
+msgid "Reset"
+msgstr "កំណត់ឡើងវិញ"

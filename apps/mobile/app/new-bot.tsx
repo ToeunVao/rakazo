@@ -10,7 +10,16 @@ import {
 } from "@rakazo/core";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, BackHandler, ScrollView, Text, TextInput, View } from "react-native";
+import {
+  AccessibilityInfo,
+  BackHandler,
+  Pressable,
+  ScrollView,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
+import { AvatarStudioModal } from "../components/bots/avatar-studio-modal";
 import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
 import { NativeActionButton } from "../components/native/native-action-button";
@@ -41,6 +50,7 @@ export default function NewBot() {
   const avatarSet = currentSet ?? resolveBotAvatarSet(params.avatarSet);
   const [name, setName] = useState("");
   const [look, setLook] = useState(newBotLook);
+  const [studioOpen, setStudioOpen] = useState(false);
   // Once the screen is gone, a creation still in flight must not open the chat.
   const gone = useRef(false);
   // Set with the Create tap: the header's Cancel can still be the one rendered before it.
@@ -98,7 +108,11 @@ export default function NewBot() {
   // The logo has no studio shapes; drop one picked while the Original set was shown.
   useEffect(() => {
     if (currentSet === "rakazo")
-      setLook((current) => ({ ...current, color: botLookState(current.color).color }));
+      setLook((current) =>
+        botLookState(current.color).openBotAvatar
+          ? current
+          : { ...current, color: botLookState(current.color).color },
+      );
   }, [currentSet]);
 
   useEffect(() => {
@@ -147,8 +161,21 @@ export default function NewBot() {
         contentContainerStyle={{ padding: 24 }}
         keyboardShouldPersistTaps="handled"
       >
-        <View style={{ alignItems: "center", marginTop: 8, marginBottom: 24 }}>
-          <BotAvatar color={look.color} identity={identity} avatarSet={avatarSet} size={96} />
+        <View style={{ alignItems: "center", marginTop: 8, marginBottom: 20, gap: 10 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t`Avatar Studio`}
+            disabled={pending}
+            onPress={() => setStudioOpen(true)}
+          >
+            <BotAvatar color={look.color} identity={identity} avatarSet={avatarSet} size={96} />
+          </Pressable>
+          <NativeActionButton
+            label={t`Avatar Studio`}
+            prominence="secondary"
+            disabled={pending}
+            onPress={() => setStudioOpen(true)}
+          />
         </View>
         <TextInput
           autoFocus
@@ -199,6 +226,22 @@ export default function NewBot() {
           style={{ marginTop: 28, borderRadius: 28 }}
         />
       </ScrollView>
+      <AvatarStudioModal
+        visible={studioOpen}
+        botName={trimmed || t`Your Bot`}
+        identity={identity}
+        initialColor={look.color}
+        initialAvatarSet={avatarSet}
+        organicIdentities={ORGANIC_PREVIEW_IDENTITIES}
+        onClose={() => setStudioOpen(false)}
+        onApply={(next) => {
+          setLook((current) => ({
+            ...current,
+            color: next.color,
+            identity: next.identity ?? current.identity,
+          }));
+        }}
+      />
     </>
   );
 }

@@ -14309,3 +14309,72 @@ msgstr "Delete bot"
 
 msgid "Online"
 msgstr "Online"
+
+msgid "Your Bot"
+msgstr "Your Bot"
+
+msgid "Open Bot Avatar"
+msgstr "Open Bot Avatar"
+
+msgid "Preview expression"
+msgstr "Preview expression"
+
+msgid "Idle"
+msgstr "Idle"
+
+msgid "Waiting"
+msgstr "Waiting"
+
+msgid "Body style"
+msgstr "Body style"
+
+msgid "Body color"
+msgstr "Body color"
+
+msgid "Eye color"
+msgstr "Eye color"
+
+msgid "Material"
+msgstr "Material"
+
+msgid "Flat"
+msgstr "Flat"
+
+msgid "Glass"
+msgstr "Glass"
+
+msgid "Fluffy"
+msgstr "Fluffy"
+
+msgid "Eye size"
+msgstr "Eye size"
+
+msgid "Eye spacing"
+msgstr "Eye spacing"
+
+msgid "Body depth"
+msgstr "Body depth"
+
+msgid "Eyes must stay inside the avatar body."
+msgstr "Eyes must stay inside the avatar body."
+
+msgid "Invalid avatar JSON."
+msgstr "Invalid avatar JSON."
+
+msgid "Import custom avatar JSON"
+msgstr "Import custom avatar JSON"
+
+msgid "Apply JSON"
+msgstr "Apply JSON"
+
+msgid "Generate avatar with AI"
+msgstr "Generate avatar with AI"
+
+msgid "Describe your bot avatar (e.g. a playful coffee mug)"
+msgstr "Describe your bot avatar (e.g. a playful coffee mug)"
+
+msgid "Share AI avatar prompt"
+msgstr "Share AI avatar prompt"
+
+msgid "Export avatar JSON"
+msgstr "Export avatar JSON"

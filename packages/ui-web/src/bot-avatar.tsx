@@ -1,5 +1,5 @@
 import type { BotAvatarSet, BotColorDef } from "@rakazo/contracts";
-import { BOT_COLOR_LIST, BOT_COLORS } from "@rakazo/contracts";
+import { BOT_COLOR_LIST, BOT_COLORS, decodeOpenBotAvatarValue } from "@rakazo/contracts";
 import type { AvatarEyes, LogoAvatarActivity } from "@rakazo/core";
 import {
   avatarEyeRects,
@@ -13,6 +13,7 @@ import {
   ORGANIC_AVATAR_VIEWBOX,
   organicAvatarEyeTilt,
   organicAvatarPath,
+  resolveOpenBotAvatarState,
   resolvePersonaColorDef,
   SHIPPED_BOT_AVATAR_EYES,
   SHIPPED_BOT_AVATAR_SHAPE_KEYS,
@@ -27,6 +28,7 @@ import { useAvatarMotionVisibility } from "./hooks/use-avatar-motion-visibility.
 import { syncAvatarAnimations } from "./lib/sync-avatar-animations.js";
 import { cn } from "./lib/utils.js";
 import { LogoAvatar } from "./logo-avatar.js";
+import { OpenBotAvatarWeb } from "./open-bot-avatar.js";
 import "./styles.css";
 
 export type { BotColorDef };
@@ -98,6 +100,7 @@ export const BotAvatar = memo(function BotAvatar({
   identity = "",
   className,
 }: BotAvatarProps) {
+  const openBotAvatar = useMemo(() => decodeOpenBotAvatarValue(color), [color]);
   const isWorking = isRunWorking(status);
 
   const parsed = useMemo(() => parseBotAvatar(color, identity), [color, identity]);
@@ -107,6 +110,17 @@ export const BotAvatar = memo(function BotAvatar({
     () => resolvePersonaColorDef(effectiveId, parsed.color),
     [effectiveId, parsed.color],
   );
+
+  if (openBotAvatar) {
+    return (
+      <OpenBotAvatarWeb
+        config={openBotAvatar}
+        size={size}
+        state={resolveOpenBotAvatarState({ status, activity })}
+        className={className}
+      />
+    );
+  }
 
   if (parsed.isImage && parsed.imageUrl) {
     return (
