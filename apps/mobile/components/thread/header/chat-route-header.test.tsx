@@ -18,6 +18,7 @@ vi.mock("../../../lib/layout/split-view", () => ({ setInboxHidden }));
 vi.mock("../../../lib/thread/scroll/thread-edges", () => ({
   threadEdgeOptions: () => ({ headerTransparent: true }),
 }));
+vi.mock("../../native/glass-icon-button", () => ({ GlassIconButton: () => null }));
 vi.mock("../../native/native-symbol", () => ({ NativeSymbol: () => null }));
 vi.mock("./chat-header-title", () => ({ ChatHeaderTitle: () => null }));
 vi.mock("../../native/sheet-header", () => ({
@@ -38,21 +39,35 @@ const rightItems = (options: ReturnType<typeof chatRouteHeader>) =>
 const leftItems = (options: ReturnType<typeof chatRouteHeader>) =>
   options.unstable_headerLeftItems?.({ tintColor: undefined } as never) ?? [];
 
-it("declares a bot chat's title and its invite gift when the screen is created", () => {
-  const options = header({ botId: "bot-1", name: "Helper" }, alone, true);
+it("declares a bot chat's title and three-dot Bot Settings button opening that exact bot", () => {
+  const options = header({ botId: "bot-42", name: "SEDA Creative" }, alone, true);
   expect(options.headerTitle).toBeTypeOf("function");
   expect(options.headerTitleAlign).toBe("center");
   expect(options.headerTransparent).toBe(true);
   const [item] = rightItems(options);
-  expect(item).toMatchObject({ type: "button", icon: { type: "sfSymbol", name: "gift" } });
+  expect(item).toMatchObject({ type: "button", icon: { type: "sfSymbol", name: "ellipsis" } });
   (item as { onPress: () => void }).onPress();
-  expect(push).toHaveBeenCalledWith("/invite");
+  expect(push).toHaveBeenCalledWith({
+    pathname: "/bot-settings",
+    params: { botId: "bot-42" },
+  });
   expect(options.headerRight).toBeTypeOf("function");
   expect(options.headerBackVisible).toBe(true);
 });
 
-it("leaves a bot chat's right side empty when the account cannot invite", () => {
-  const options = header({ botId: "bot-1", name: "Helper" });
+it("still shows the three-dot Bot Settings button when the account cannot invite", () => {
+  const options = header({ botId: "bot-2", name: "Forge" }, alone, false);
+  const [item] = rightItems(options);
+  expect(item).toMatchObject({ type: "button", icon: { type: "sfSymbol", name: "ellipsis" } });
+  (item as { onPress: () => void }).onPress();
+  expect(push).toHaveBeenCalledWith({
+    pathname: "/bot-settings",
+    params: { botId: "bot-2" },
+  });
+});
+
+it("leaves the right side empty when neither botId nor groupId is provided", () => {
+  const options = header({});
   expect(rightItems(options)).toEqual([]);
   expect(options.headerRight).toBeUndefined();
 });

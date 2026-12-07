@@ -855,3 +855,100 @@ msgstr "ផ្ទាំងគ្រប់គ្រង"
 #: apps/mobile/components/dashboard/home-dashboard.tsx
 msgid "Open {name} desktop"
 msgstr "បើកកុំព្យូទ័រ {name}"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "All Bots"
+msgstr "បុតទាំងអស់"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "Choose a bot"
+msgstr "ជ្រើសរើសបុត"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "No routines yet."
+msgstr "មិនទាន់មានកិច្ចការប្រចាំនៅឡើយទេ។"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "No routines match this filter."
+msgstr "មិនមានកិច្ចការប្រចាំត្រូវនឹងតម្រងនេះទេ។"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "Not scheduled"
+msgstr "មិនបានកំណត់ពេល"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "Next run"
+msgstr "ដំណើរការបន្ទាប់"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "Manage {name}"
+msgstr "គ្រប់គ្រង {name}"
+
+msgid "Bot Settings"
+msgstr "ការកំណត់បូត"
+
+msgid "Bot settings"
+msgstr "ការកំណត់បូត"
+
+msgid "Edit profile"
+msgstr "កែប្រែប្រវត្តិរូប"
+
+msgid "Overview"
+msgstr "ទិដ្ឋភាពទូទៅ"
+
+msgid "7 Days"
+msgstr "៧ ថ្ងៃ"
+
+msgid "30 Days"
+msgstr "៣០ ថ្ងៃ"
+
+msgid "All Time"
+msgstr "គ្រប់ពេល"
+
+msgid "Messages"
+msgstr "សារ"
+
+msgid "Completed tasks"
+msgstr "កិច្ចការបានបញ្ចប់"
+
+msgid "Active routines"
+msgstr "ទម្លាប់កំពុងដំណើរការ"
+
+msgid "Token usage"
+msgstr "ការប្រើប្រាស់ថូខឹន"
+
+msgid "AI usage costs"
+msgstr "ថ្លៃប្រើប្រាស់ AI"
+
+msgid "Last active"
+msgstr "សកម្មភាពចុងក្រោយ"
+
+msgid "Bot configuration"
+msgstr "ការកំណត់រចនាសម្ព័ន្ធបូត"
+
+msgid "Memory and knowledge"
+msgstr "ការចងចាំ និងចំណេះដឹង"
+
+msgid "Tools and integrations"
+msgstr "ឧបករណ៍ និងការតភ្ជាប់"
+
+msgid "Bot computer"
+msgstr "កុំព្យូទ័របូត"
+
+msgid "Files and artifacts"
+msgstr "ឯកសារ និងលទ្ធផល"
+
+msgid "Activity and management"
+msgstr "សកម្មភាព និងការគ្រប់គ្រង"
+
+msgid "Tasks and routines"
+msgstr "កិច្ចការ និងទម្លាប់"
+
+msgid "Usage and costs"
+msgstr "ការប្រើប្រាស់ និងថ្លៃដើម"
+
+msgid "Delete bot"
+msgstr "លុបបូត"
+
+msgid "Online"
+msgstr "អនឡាញ"

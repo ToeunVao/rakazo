@@ -170,11 +170,11 @@ describe("WorkspaceShell (GlobalHeader + GlobalFloatingFooter)", () => {
 
     const header = host.querySelector('[data-testid="global-header"]')!;
     expect(header.textContent).toContain("Toeun Vao");
-    // Language control is icon-only (no EN/KH text label beside the globe).
+    // Language control shows the English flag when English is active.
     const langBtn = host.querySelector<HTMLButtonElement>(
       '[data-testid="global-header-language"]',
     )!;
-    expect(langBtn.textContent).toBe("");
+    expect(langBtn.textContent).toBe("🇺🇸");
     expect(langBtn.getAttribute("aria-label")).toBe("Switch language to Khmer");
 
     // Notification badge shows live count.
@@ -246,7 +246,8 @@ describe("WorkspaceShell (GlobalHeader + GlobalFloatingFooter)", () => {
     expect(attentionBtn.textContent).toContain("Nothing needs you");
     expect(host.querySelector('[data-testid="footer-routines-badge"]')).toBeNull();
 
-    // Active attention + routines state.
+    // Active attention + routines state in Khmer locale.
+    localeState.current = "km";
     act(() => {
       root.render(
         <WorkspaceShell
@@ -267,6 +268,7 @@ describe("WorkspaceShell (GlobalHeader + GlobalFloatingFooter)", () => {
         </WorkspaceShell>,
       );
     });
+    expect(host.querySelector('[data-testid="global-header-language"]')?.textContent).toBe("🇰🇭");
 
     expect(host.querySelector('[data-testid="footer-needs-attention"]')?.textContent).toContain(
       "Needs Attention",

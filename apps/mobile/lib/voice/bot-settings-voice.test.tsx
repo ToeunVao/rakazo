@@ -723,8 +723,11 @@ describe("bot settings device voice menu", () => {
 
   it("shows a quiet header with no Save or empty context groups", async () => {
     await act(async () => root.render(<BotSettingsScreen />));
-    expect(container.textContent).not.toContain("Open work");
-    expect(container.textContent).not.toContain("Memory");
+    const headings = [...container.querySelectorAll<HTMLElement>('[role="header"]')].map(
+      (heading) => heading.textContent,
+    );
+    expect(headings).not.toContain("Open work");
+    expect(headings).not.toContain("Memory");
     expect(
       [...container.querySelectorAll("button")].some((button) => button.textContent === "Save"),
     ).toBe(false);
@@ -832,7 +835,12 @@ describe("bot settings device voice menu", () => {
     expect(trigger.getAttribute("role")).toBe("button");
     expect(JSON.parse(trigger.dataset.style!)).toMatchObject({ marginTop: 24, minHeight: 44 });
     const headings = [...container.querySelectorAll<HTMLElement>('[role="header"]')];
-    expect(headings.map((heading) => heading.textContent)).toEqual(["Notifications"]);
+    expect(headings.map((heading) => heading.textContent)).toEqual([
+      "Overview",
+      "Bot configuration",
+      "Activity and management",
+      "Notifications",
+    ]);
     expect(trigger.querySelector('[data-ios="chevron.right"]')).not.toBeNull();
     expect(container.querySelector('[aria-label="Instructions"]')).toBeNull();
     await expand();

@@ -199,7 +199,9 @@ export function GlobalHeader({
             onPress={handleLanguagePress}
             style={({ pressed }) => [styles.controlButton, pressed && styles.pressed]}
           >
-            <NativeSymbol ios="globe" android="globe-outline" size={18} color={brand.accent} />
+            <Text testID="global-header-language-flag" style={styles.flagIcon}>
+              {isKhmer ? "🇰🇭" : "🇺🇸"}
+            </Text>
           </Pressable>
 
           <Pressable
@@ -366,6 +368,10 @@ const styles = StyleSheet.create({
     borderRadius: 17,
     alignItems: "center",
     justifyContent: "center",
+  },
+  flagIcon: {
+    fontSize: 18,
+    lineHeight: 22,
   },
   pressed: {
     opacity: 0.65,

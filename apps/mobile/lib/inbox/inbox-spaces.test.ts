@@ -185,10 +185,25 @@ describe("spaceInboxItems", () => {
         },
       ],
     });
-    const items = spaceInboxItems([devSpace]);
+    const secondSpaceWithEmptyDuplicateSection = space({
+      id: "space-other",
+      name: "Other",
+      isDefault: true,
+      bots: [],
+      botSections: [
+        {
+          id: "sec-3",
+          name: "SEDA AI - Development",
+          position: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+    const items = spaceInboxItems([devSpace, secondSpaceWithEmptyDuplicateSection]);
     const headings = items.filter((item) => item.type === "heading").map((item) => item.title);
     const botIds = items.filter((item) => item.type === "bot").map((item) => item.bot.id);
-    expect(headings).toEqual(["SEDA AI — Development"]);
+    expect(headings).toEqual(["SEDA AI — Development", "Other"]);
     expect(botIds).toEqual(["astra", "forge"]);
   });
 

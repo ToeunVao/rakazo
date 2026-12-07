@@ -127,6 +127,14 @@ export function spaceInboxItems(
   editableSpaceId?: string,
   now = Date.now(),
 ): InboxSpaceItem[] {
+  const seenHeadings = new Set<string>();
+  const normalizeHeading = (title: string) =>
+    title
+      .replace(/[—–-]+/g, "-")
+      .replace(/\s+/g, " ")
+      .trim()
+      .toLowerCase();
+
   return spaces.flatMap((space): InboxSpaceItem[] => {
     const allChats = [
       ...space.bots.map((chat) => ({
@@ -149,14 +157,13 @@ export function spaceInboxItems(
     const snoozed = allChats.filter(isSnoozed);
     const chats = allChats.filter((item) => !isSnoozed(item));
     const items: InboxSpaceItem[] = [];
-    const seenCustomHeadings = new Set<string>();
-    const normalizeHeading = (title: string) => title.trim().toLowerCase();
+    const normalizedSpaceName = normalizeHeading(space.name);
     const hasSpaceHeading =
       spaces.length > 1 || !space.isDefault || allChats.length === 0 || space.hasGuests;
     // A Space with guests keeps its heading, which marks them, even as the only one.
     if (hasSpaceHeading) {
       items.push({ type: "heading", key: space.id, title: space.name, space });
-      seenCustomHeadings.add(normalizeHeading(space.name));
+      seenHeadings.add(normalizedSpaceName);
     }
     for (const group of groupBotsForSidebar(chats, space.botSections, {
       includeEmptySections: true,
@@ -165,8 +172,8 @@ export function spaceInboxItems(
       if (group.title) {
         const isCustomSection = group.key.startsWith("section:");
         const normalized = normalizeHeading(group.title);
-        // Skip empty custom sections whose heading duplicates the space or an earlier section.
-        if (isCustomSection && group.bots.length === 0 && seenCustomHeadings.has(normalized)) {
+        // Skip empty custom sections whose heading duplicates an earlier space or section heading.
+        if (isCustomSection && group.bots.length === 0 && seenHeadings.has(normalized)) {
           continue;
         }
         // When a non-empty custom section repeats the space heading directly beneath it, keep its
@@ -174,9 +181,9 @@ export function spaceInboxItems(
         const repeatsSpaceHeading =
           isCustomSection &&
           hasSpaceHeading &&
-          normalized === normalizeHeading(space.name) &&
+          normalized === normalizedSpaceName &&
           items.length === 1;
-        if (isCustomSection) seenCustomHeadings.add(normalized);
+        if (isCustomSection) seenHeadings.add(normalized);
         if (!repeatsSpaceHeading) {
           const key = `${space.id}:${group.key}`;
           items.push({

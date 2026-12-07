@@ -65,7 +65,6 @@ import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user"
 import { createAvatarViewport } from "../lib/bots/avatar-life";
 import { mobileLogoAvatarActivity } from "../lib/bots/logo-avatar-activity";
 import { collectWorkspaceChats, computeTeamMetrics } from "../lib/dashboard/dashboard-metrics";
-import { useDashboardRoutines } from "../lib/dashboard/use-dashboard-routines";
 import { useUiLocale } from "../lib/i18n/i18n";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../lib/inbox/chat-rpc";
@@ -105,6 +104,7 @@ import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notif
 import { registerPushToken } from "../lib/notifications/push";
 import { askForReviewIfDue } from "../lib/platform/store-review";
 import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
+import { useGlobalRoutines } from "../lib/routines/global-routines";
 import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
 import {
   organizationSwitchActions,
@@ -378,9 +378,11 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     () => computeTeamMetrics(workspaceChats.bots, activity.active, snoozeNow),
     [workspaceChats.bots, activity.active, snoozeNow],
   );
-  const dashboardRoutines = useDashboardRoutines(
+  const globalRoutines = useGlobalRoutines(
     workspaceChats.bots,
     hasSession && showsWorkspaceTabs,
+    activity.active,
+    activity.recent,
   );
   // Rows read only each space's sections; keeping the list while they are unchanged keeps the row
   // renderer, so a new preview doesn't re-render every row.
@@ -848,9 +850,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     await Promise.all([
       refreshBots(),
       loadActivity(),
-      showsWorkspaceTabs && effectiveTab === "home"
-        ? dashboardRoutines.refetch()
-        : Promise.resolve(),
+      showsWorkspaceTabs ? globalRoutines.refetch() : Promise.resolve(),
     ]);
   };
   const activitySwipe = SWIPE_ROWS
@@ -864,12 +864,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
       }
     : undefined;
 
-  const openRoutines = () => {
-    const targetBot = workspaceChats.bots[0];
-    if (targetBot) {
-      router.push({ pathname: "/routines", params: { botId: targetBot.id, name: targetBot.name } });
-    } else newBot();
-  };
+  const openRoutines = () => router.push("/routines");
   const pane =
     effectiveTab === "home" ? (
       <HomeDashboard
@@ -877,7 +872,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
         bots={workspaceChats.bots}
         groups={workspaceChats.groups}
         activity={activity}
-        routines={dashboardRoutines.routines}
+        routines={globalRoutines.scheduledPreview}
         refreshing={refreshing}
         onRefresh={() => void refreshInbox()}
         onSelectTab={setActiveTab}
@@ -953,7 +948,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           initials={initials}
           notificationCount={teamMetrics.pendingApprovals + (badgeCount ?? 0)}
           attentionCount={teamMetrics.pendingApprovals}
-          routineCount={dashboardRoutines.totalActiveCount}
+          routineCount={globalRoutines.stats.active}
           columnInsets={columnInsets}
           onSelectTab={setActiveTab}
           onPressAccount={() => router.push("/account")}

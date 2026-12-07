@@ -14210,3 +14210,102 @@ msgstr "Welcome back, {firstName}"
 #: apps/mobile/components/dashboard/home-dashboard.tsx
 msgid "Open {name} desktop"
 msgstr "Open {name} desktop"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "All Bots"
+msgstr "All Bots"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "Choose a bot"
+msgstr "Choose a bot"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "No routines yet."
+msgstr "No routines yet."
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "No routines match this filter."
+msgstr "No routines match this filter."
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "Not scheduled"
+msgstr "Not scheduled"
+
+#: apps/mobile/components/routines/global-routines-view.tsx
+msgid "Manage {name}"
+msgstr "Manage {name}"
+
+msgid "Bot Settings"
+msgstr "Bot Settings"
+
+msgid "Bot settings"
+msgstr "Bot settings"
+
+msgid "Edit profile"
+msgstr "Edit profile"
+
+msgid "Overview"
+msgstr "Overview"
+
+msgid "7 Days"
+msgstr "7 Days"
+
+msgid "30 Days"
+msgstr "30 Days"
+
+msgid "All Time"
+msgstr "All Time"
+
+msgid "Messages"
+msgstr "Messages"
+
+msgid "Completed tasks"
+msgstr "Completed tasks"
+
+msgid "Running tasks"
+msgstr "Running tasks"
+
+msgid "Active routines"
+msgstr "Active routines"
+
+msgid "Pending approvals"
+msgstr "Pending approvals"
+
+msgid "Token usage"
+msgstr "Token usage"
+
+msgid "AI usage costs"
+msgstr "AI usage costs"
+
+msgid "Last active"
+msgstr "Last active"
+
+msgid "Bot configuration"
+msgstr "Bot configuration"
+
+msgid "Memory and knowledge"
+msgstr "Memory and knowledge"
+
+msgid "Tools and integrations"
+msgstr "Tools and integrations"
+
+msgid "Bot computer"
+msgstr "Bot computer"
+
+msgid "Files and artifacts"
+msgstr "Files and artifacts"
+
+msgid "Activity and management"
+msgstr "Activity and management"
+
+msgid "Tasks and routines"
+msgstr "Tasks and routines"
+
+msgid "Usage and costs"
+msgstr "Usage and costs"
+
+msgid "Delete bot"
+msgstr "Delete bot"
+
+msgid "Online"
+msgstr "Online"
