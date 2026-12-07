@@ -82,8 +82,8 @@ describe("desktop preload bridge", () => {
     expect(Object.keys(bridge.update).sort()).toEqual(["check", "download", "install", "state"]);
 
     await bridge.appIcon!.get();
-    await bridge.appIcon!.set("cap");
-    expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "cap");
+    await bridge.appIcon!.set("sunset");
+    expect(invoke).toHaveBeenCalledWith("desktop.appIcon.set", "sunset");
 
     expect(Object.keys(bridge.badge!)).toEqual(["set"]);
     await bridge.badge!.set(7);

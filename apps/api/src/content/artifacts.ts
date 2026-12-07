@@ -435,6 +435,7 @@ async function findClientArtifact(
         : input.botId
           ? { botId: input.botId, groupId: null }
           : {}),
+      AND: [memberVisibleWhere(actor.userId)],
     },
   });
   if (!row || isStepScreenshotMimeType(row.mimeType)) throw new IsolationError();
@@ -449,16 +450,7 @@ export async function getOwnedArtifact(
   actor: Actor,
   input: { botId: string; artifactId: string },
 ) {
-  const row = await deps.prisma.artifact.findFirst({
-    where: {
-      id: input.artifactId,
-      botId: input.botId,
-      groupId: null,
-      spaceId: actor.spaceId,
-      AND: [memberVisibleWhere(actor.userId)],
-    },
-  });
-  if (!row) throw new IsolationError();
+  const row = await findClientArtifact(deps.prisma, actor, input);
   return readArtifact(deps.artifacts, actor, row, input.botId);
 }
 
@@ -470,15 +462,7 @@ export async function getSpaceArtifact(
   actor: Actor,
   input: { artifactId: string; groupId: string; contextBotId: string },
 ) {
-  const row = await deps.prisma.artifact.findFirst({
-    where: {
-      id: input.artifactId,
-      groupId: input.groupId,
-      spaceId: actor.spaceId,
-      AND: [memberVisibleWhere(actor.userId)],
-    },
-  });
-  if (!row) throw new IsolationError();
+  const row = await findClientArtifact(deps.prisma, actor, input);
   return readArtifact(deps.artifacts, actor, row, input.contextBotId);
 }
 
@@ -514,14 +498,7 @@ export async function getSpaceArtifactById(
   actor: Actor,
   input: { artifactId: string },
 ) {
-  const row = await deps.prisma.artifact.findFirst({
-    where: {
-      id: input.artifactId,
-      spaceId: actor.spaceId,
-      AND: [memberVisibleWhere(actor.userId)],
-    },
-  });
-  if (!row) throw new IsolationError();
+  const row = await findClientArtifact(deps.prisma, actor, input);
   return readArtifact(deps.artifacts, actor, row, row.botId ?? row.groupId ?? row.id);
 }
 
