@@ -1,3 +1,4 @@
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { RunActivityRow } from "@rakazo/contracts";
 import { accountDisplay } from "@rakazo/core";
@@ -25,11 +26,9 @@ import { hapticSelection } from "../../lib/native/haptics";
 import { useMobileTokens } from "../../lib/native/native";
 import { BotAvatar } from "../bots/bot-avatar";
 import { GroupAvatar } from "../bots/group-avatar";
-import { LanguageGlobeButton } from "../i18n/language-globe-button";
-import { GlassIconButton } from "../native/glass-icon-button";
 import { NativeSymbol } from "../native/native-symbol";
+import { FLOATING_FOOTER_HEIGHT } from "../navigation/floating-footer";
 import type { WorkspaceTab } from "../navigation/floating-tab-bar";
-import { FLOATING_TAB_BAR_HEIGHT } from "../navigation/floating-tab-bar";
 
 type HomeDashboardProps = {
   me: Pick<MobileMe, "userId" | "spaceId" | "name"> | null;
@@ -119,8 +118,8 @@ export function HomeDashboard({
       contentContainerStyle={[
         styles.content,
         {
-          paddingTop: Math.max(insets.top, 16) + 10,
-          paddingBottom: insets.bottom + FLOATING_TAB_BAR_HEIGHT + 20,
+          paddingTop: 6,
+          paddingBottom: insets.bottom + FLOATING_FOOTER_HEIGHT + 20,
         },
       ]}
       showsVerticalScrollIndicator={false}
@@ -144,33 +143,8 @@ export function HomeDashboard({
             minimumFontScale={0.82}
             style={[styles.welcomeTitle, { color: tokens.foreground }]}
           >
-            {firstName ? t`Welcome back, ${firstName}` : t`Bots Team`}
+            {firstName ? t`Welcome back, ${ph({ firstName })}` : t`Bots Team`}
           </Text>
-        </View>
-        <View style={styles.headerActions}>
-          <LanguageGlobeButton testID="dashboard-language-globe" />
-          <GlassIconButton
-            accessibilityLabel={t`Search`}
-            ios="magnifyingglass"
-            android="search"
-            size={36}
-            iconSize={16}
-            onPress={() => {
-              hapticSelection();
-              router.push("/search");
-            }}
-          />
-          <GlassIconButton
-            accessibilityLabel={t`New bot`}
-            ios="plus"
-            android="add"
-            size={36}
-            iconSize={17}
-            onPress={() => {
-              hapticSelection();
-              onNewBot();
-            }}
-          />
         </View>
       </View>
 
@@ -250,7 +224,9 @@ export function HomeDashboard({
         <View style={styles.computerText}>
           <Text style={[styles.cardTitle, { color: tokens.foreground }]}>{t`Team Computer`}</Text>
           <Text numberOfLines={1} style={[styles.cardSubtitle, { color: tokens.mutedForeground }]}>
-            {computerBot ? t`Open ${computerBot.name} desktop` : t`Manage team computers`}
+            {computerBot
+              ? t`Open ${ph({ name: computerBot.name })} desktop`
+              : t`Manage team computers`}
           </Text>
         </View>
         <NativeSymbol

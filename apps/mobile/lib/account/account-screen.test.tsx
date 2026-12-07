@@ -635,11 +635,11 @@ it("offers a store update beside the version only when one is available", async 
   expect(storeUpdate.open).toHaveBeenCalled();
 });
 
-it("shows SEDA AI branding without upstream Rakazo rating links", async () => {
+it("shows SEDA Bot branding without upstream Rakazo rating links", async () => {
   storeReview.url = "https://apps.apple.com/app/rakazo/id6801531099?action=write-review";
   const view = await renderAccount();
   expect(view.button("Rate Rakazo")).toBeUndefined();
-  expect(view.screen.textContent).toContain("SEDA AI");
+  expect(view.screen.textContent).toContain("SEDA Bot");
   expect(view.screen.textContent).not.toContain("Rakazo");
 });
 
@@ -892,6 +892,9 @@ it.each([false, true])(
         (row) => row.textContent,
       );
       const links = [
+        "Dashboard",
+        "Bots",
+        "Activity",
         "Integrations",
         "Skills",
         "Artifacts",

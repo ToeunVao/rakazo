@@ -106,6 +106,9 @@ export function useThreadHeader({
         color: tokens.foreground,
         onGroupSettings: () =>
           router.push({ pathname: "/group-settings", params: { groupId: groupId ?? "" } }),
+        onBotSettings: botId
+          ? () => router.push({ pathname: "/bot-settings", params: { botId } })
+          : undefined,
         onInvite: canInvite && botId ? () => openInvite(router) : undefined,
       }),
       ...(readOnly

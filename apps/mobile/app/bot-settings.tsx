@@ -1,10 +1,15 @@
 import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
-import type { Bot, BotAvatarSet, ComputerMode, ThinkingLevel } from "@rakazo/contracts";
+import type {
+  Bot,
+  BotAvatarSet,
+  ComputerMode,
+  ThinkingLevel,
+  UsageDateRange,
+} from "@rakazo/contracts";
 import {
   BOT_DESCRIPTION_MAX_LENGTH,
   BOT_INSTRUCTIONS_MAX_LENGTH,
-  BOT_NAME_MAX_LENGTH,
   resolveBotAvatarSet,
 } from "@rakazo/contracts";
 import {
@@ -23,10 +28,14 @@ import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
 import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
-import { BotAvatar } from "../components/bots/bot-avatar";
 import { BotContextCards } from "../components/bots/bot-context-cards";
 import { BotLookPicker } from "../components/bots/bot-look-picker";
-import { ProfileEditDialog } from "../components/bots/profile-edit-dialog";
+import {
+  BotActivityLinks,
+  BotConfigurationLinks,
+  BotDashboardHero,
+  BotOverviewStats,
+} from "../components/bots/bot-settings-dashboard";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
 import { useComputerMaintenanceRows } from "../components/computers/computer-maintenance-actions";
 import { glassHeaderOptions } from "../components/native/glass-title";
@@ -44,12 +53,17 @@ import { MenuPicker, MenuPickerMenu } from "../components/ui/menu-picker";
 import { Chevron } from "../components/ui/row-accessories";
 import type { MobileModel, MobileModelCredential } from "../lib/api/mobile-types";
 import { errorText } from "../lib/api/user-error";
+import { useBotDashboardStats } from "../lib/bots/bot-dashboard-stats";
+import { archiveBot, confirmDeleteBot } from "../lib/bots/bot-lifecycle";
 import { botReadsIn, useBotSetting, useNotifyOnFinish } from "../lib/bots/bot-setting";
 import { CallKeyboardContext } from "../lib/calls/call-keyboard-context";
 import { COMPUTER_LIFECYCLE_TIMEOUT_MS } from "../lib/computers/computer";
 import { useDateLocale } from "../lib/i18n/i18n";
+import { notifyArchivedChatsChanged } from "../lib/inbox/archived/archived-chats";
+import { notifyInboxChanged } from "../lib/inbox/inbox-changes";
 import { useSideInsets } from "../lib/layout/side-insets";
 import { native, useMobileTokens } from "../lib/native/native";
+import { iosAtLeast } from "../lib/native/native-controls";
 import { formRead, rpcQuery, useSave } from "../lib/query/query";
 import { useScreenQuery } from "../lib/query/screen-query";
 import { notifyConversationCleared } from "../lib/thread/conversation-cleared";
@@ -88,7 +102,9 @@ function BotSettings() {
   const [computerMode, setComputerMode] = useState<ComputerMode>("team");
   const [avatarSet, setAvatarSet] = useState<BotAvatarSet>("organic");
   const [avatarOpen, setAvatarOpen] = useState(false);
+  const [statsRange, setStatsRange] = useState<UsageDateRange>("30d");
   const [advancedOpen, setAdvancedOpen] = useState(focus === "model" || pickedModel !== undefined);
+  const dashboard = useBotDashboardStats(botId, statsRange, bot);
   const [modelKey, setModelKey] = useState("");
   const [thinkingLevel, setThinkingLevel] = useState("");
   const [autoSpeak, setAutoSpeak] = useState(false);
@@ -405,6 +421,15 @@ function BotSettings() {
     closesScreen: true,
   });
 
+  const duplicateBot = useSave({
+    save: (_: void, send) => send("bots/duplicate", { botId }),
+    onSaved: (copy) => {
+      notifyInboxChanged();
+      router.replace({ pathname: "/thread", params: { botId: copy.id, name: copy.name } });
+    },
+    onFailed: (failure) => setError(errorText(failure, t`Could not duplicate bot`)),
+  });
+
   const dirty =
     bot &&
     (description.trim() !== (bot.description ?? "") ||
@@ -459,61 +484,81 @@ function BotSettings() {
     voiceRowContent
   );
 
+  const botDisplayName = nameSetting.value || bot?.name || t`Bot`;
+
   return (
     <>
-      <Stack.Screen options={glassHeaderOptions(t`Chat settings`)} />
+      <Stack.Screen
+        options={{
+          ...glassHeaderOptions(t`Bot Settings`),
+          ...(iosAtLeast(26)
+            ? {
+                unstable_headerRightItems: () => [
+                  {
+                    type: "button" as const,
+                    label: t`Edit profile`,
+                    accessibilityLabel: t`Edit profile`,
+                    icon: { type: "sfSymbol" as const, name: "pencil" },
+                    onPress: () => setAvatarOpen(true),
+                  },
+                ],
+              }
+            : null),
+          headerRight: () => (
+            <Pressable
+              testID="bot-settings-edit-profile"
+              accessibilityRole="button"
+              accessibilityLabel={t`Edit profile`}
+              hitSlop={8}
+              onPress={() => setAvatarOpen(true)}
+            >
+              <NativeSymbol ios="pencil" android="pencil" size={20} color={tokens.foreground} />
+            </Pressable>
+          ),
+        }}
+      />
       <ScrollView
         ref={scrollRef}
         style={[{ flex: 1, backgroundColor: tokens.background }, sideInsets]}
-        contentContainerStyle={{ padding: 24 }}
+        contentContainerStyle={{ padding: 20, paddingBottom: 40 }}
         automaticallyAdjustKeyboardInsets={!rootAvoidsKeyboard}
         contentInsetAdjustmentBehavior="automatic"
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode="on-drag"
       >
-        {bot ? (
-          <View style={{ alignItems: "center", marginBottom: 24 }}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t`Edit avatar`}
-              onPress={() => setAvatarOpen(true)}
-              style={{ padding: 4 }}
-            >
-              <BotAvatar
-                color={color}
-                avatarSet={avatarSet}
-                identity={bot.id}
-                size={64}
-                status={bot.status}
-              />
-              <View
-                style={{
-                  position: "absolute",
-                  right: 0,
-                  bottom: 0,
-                  padding: 4,
-                  borderRadius: 12,
-                  backgroundColor: tokens.card,
-                }}
-              >
-                <NativeSymbol ios="pencil" android="pencil" size={12} color={tokens.foreground} />
-              </View>
-            </Pressable>
+        <BotDashboardHero
+          bot={bot}
+          name={nameSetting.value}
+          color={color}
+          avatarSet={avatarSet}
+          presence={dashboard.stats.presence}
+          disabled={!botId || saving.pending}
+          onEditAvatar={() => setAvatarOpen(true)}
+          onCommitName={async (value) => {
+            if (value && botId && !saving.pending) nameSetting.set(value);
+          }}
+        />
+        <BotOverviewStats
+          stats={dashboard.stats}
+          range={statsRange}
+          onRangeChange={setStatsRange}
+        />
+        {botId ? (
+          <View style={{ gap: 24, marginBottom: 24 }}>
+            <BotConfigurationLinks
+              botId={botId}
+              botName={botDisplayName}
+              computer={dashboard.computer}
+            />
+            <BotActivityLinks
+              botId={botId}
+              botName={botDisplayName}
+              activeRoutines={dashboard.stats.activeRoutines}
+              meetingsEnabled={bot?.meetingsEnabled}
+            />
           </View>
         ) : null}
-        <View style={{ alignItems: "center", gap: 4, marginTop: -16, marginBottom: -8 }}>
-          <ProfileEditDialog
-            label={t`Name`}
-            editLabel={t`Edit name`}
-            value={nameSetting.value}
-            maxLength={BOT_NAME_MAX_LENGTH}
-            large
-            onCommit={async (value) => {
-              if (value && botId && !saving.pending) nameSetting.set(value);
-            }}
-          />
-        </View>
-        <View style={{ marginTop: 24 }}>
+        <View style={{ marginTop: 0 }}>
           <SettingsGroup label={t`Notifications`}>
             <SettingsSwitch
               label={t`When it finishes or needs input`}
@@ -744,6 +789,25 @@ function BotSettings() {
               />
               <SettingsRow
                 accessibilityRole="button"
+                title={t`Duplicate`}
+                onPress={() => duplicateBot.run()}
+              />
+              <SettingsRow
+                accessibilityRole="button"
+                title={t`Archive`}
+                onPress={() =>
+                  void archiveBot(botId)
+                    .then(() => {
+                      notifyArchivedChatsChanged();
+                      router.replace("/");
+                    })
+                    .catch((cause) =>
+                      Alert.alert(t`Could not archive bot`, errorText(cause, t`Try again.`)),
+                    )
+                }
+              />
+              <SettingsRow
+                accessibilityRole="button"
                 destructive
                 title={t`Clear conversation`}
                 onPress={() =>
@@ -755,6 +819,17 @@ function BotSettings() {
                       onPress: () => clearConversation.run(),
                     },
                   ])
+                }
+              />
+              <SettingsRow
+                accessibilityRole="button"
+                destructive
+                title={t`Delete bot`}
+                onPress={() =>
+                  void confirmDeleteBot({ id: botId, name: botDisplayName }, () => {
+                    notifyArchivedChatsChanged();
+                    router.replace("/");
+                  })
                 }
               />
             </SettingsGroup>

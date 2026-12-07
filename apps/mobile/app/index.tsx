@@ -9,6 +9,7 @@ import {
   useFocusEffect,
   useGlobalSearchParams,
   useIsFocused,
+  useLocalSearchParams,
   usePathname,
   useRouter,
 } from "expo-router";
@@ -42,8 +43,9 @@ import { createInboxStyles } from "../components/inbox/inbox-styles";
 import { OrganizationTitleMenu } from "../components/inbox/organization-menu";
 import { PickChatPane } from "../components/inbox/pick-chat-pane";
 import { useUnreadJumpPills } from "../components/inbox/unread-jump-overlay";
+import { FLOATING_FOOTER_HEIGHT } from "../components/navigation/floating-footer";
 import type { WorkspaceTab } from "../components/navigation/floating-tab-bar";
-import { FLOATING_TAB_BAR_HEIGHT, FloatingTabBar } from "../components/navigation/floating-tab-bar";
+import { isWorkspaceTabParam, WorkspaceShell } from "../components/navigation/workspace-shell";
 import { currentApiBase } from "../lib/api/api";
 import { selectSpace } from "../lib/api/api-server";
 import type { MobileBot, MobileGroup } from "../lib/api/mobile-types";
@@ -63,7 +65,6 @@ import { hasSignedInBefore, rememberSignedIn } from "../lib/auth/returning-user"
 import { createAvatarViewport } from "../lib/bots/avatar-life";
 import { mobileLogoAvatarActivity } from "../lib/bots/logo-avatar-activity";
 import { collectWorkspaceChats, computeTeamMetrics } from "../lib/dashboard/dashboard-metrics";
-import { useDashboardRoutines } from "../lib/dashboard/use-dashboard-routines";
 import { useUiLocale } from "../lib/i18n/i18n";
 import { useArchivedCount } from "../lib/inbox/archived/use-archived-count";
 import { chatRpc } from "../lib/inbox/chat-rpc";
@@ -103,6 +104,7 @@ import { forgetAppBadge, syncInboxAppBadge, unreadChatCount } from "../lib/notif
 import { registerPushToken } from "../lib/notifications/push";
 import { askForReviewIfDue } from "../lib/platform/store-review";
 import { loadActivityMode, saveActivityMode } from "../lib/preferences/activity-mode";
+import { useGlobalRoutines } from "../lib/routines/global-routines";
 import { usePublishSearchInbox } from "../lib/search/use-publish-search-inbox";
 import {
   organizationSwitchActions,
@@ -201,9 +203,13 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const organizeRequestId = useRef(0);
   const [activityMode, setActivityMode] = useState(false);
   const [activityModeLoaded, setActivityModeLoaded] = useState(false);
-  const [activeTab, setActiveTab] = useState<WorkspaceTab>("home");
+  const { tab: requestedTab } = useLocalSearchParams<{ tab?: string }>();
+  const [activeTab, setActiveTab] = useState<WorkspaceTab>("chats");
   const showsWorkspaceTabs = !embedded && !onShareSelect;
   const effectiveTab: WorkspaceTab = showsWorkspaceTabs ? activeTab : "chats";
+  useEffect(() => {
+    if (showsWorkspaceTabs && isWorkspaceTabParam(requestedTab)) setActiveTab(requestedTab);
+  }, [requestedTab, showsWorkspaceTabs]);
   const [spaceBusy, setSpaceBusy] = useState(false);
   const [spaceRecoveryId, setSpaceRecoveryId] = useState<string | null>(null);
   const userId = me?.userId;
@@ -315,9 +321,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
   const { activity, activityStatus, clearActivity, activityRequestId, loadActivity } =
     useSpaceActivity({
       hasSession,
-      activityMode: showsWorkspaceTabs
-        ? effectiveTab === "home" || effectiveTab === "activity"
-        : activityMode,
+      activityMode: showsWorkspaceTabs ? true : activityMode,
       inSight: embedded || isFocused,
       spaceActionRef,
     });
@@ -374,9 +378,11 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     () => computeTeamMetrics(workspaceChats.bots, activity.active, snoozeNow),
     [workspaceChats.bots, activity.active, snoozeNow],
   );
-  const dashboardRoutines = useDashboardRoutines(
+  const globalRoutines = useGlobalRoutines(
     workspaceChats.bots,
-    hasSession && showsWorkspaceTabs && effectiveTab === "home",
+    hasSession && showsWorkspaceTabs,
+    activity.active,
+    activity.recent,
   );
   // Rows read only each space's sections; keeping the list while they are unchanged keeps the row
   // renderer, so a new preview doesn't re-render every row.
@@ -491,7 +497,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     keys: jumpKeys,
     listRef,
     topInset: 0,
-    bottomInset: showsWorkspaceTabs ? insets.bottom + FLOATING_TAB_BAR_HEIGHT : contentBottomInset,
+    bottomInset: showsWorkspaceTabs ? insets.bottom + FLOATING_FOOTER_HEIGHT : contentBottomInset,
   });
   const router = useRouter();
   const pathname = usePathname();
@@ -844,9 +850,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
     await Promise.all([
       refreshBots(),
       loadActivity(),
-      showsWorkspaceTabs && effectiveTab === "home"
-        ? dashboardRoutines.refetch()
-        : Promise.resolve(),
+      showsWorkspaceTabs ? globalRoutines.refetch() : Promise.resolve(),
     ]);
   };
   const activitySwipe = SWIPE_ROWS
@@ -860,90 +864,103 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
       }
     : undefined;
 
+  const openRoutines = () => router.push("/routines");
+  const pane =
+    effectiveTab === "home" ? (
+      <HomeDashboard
+        me={me}
+        bots={workspaceChats.bots}
+        groups={workspaceChats.groups}
+        activity={activity}
+        routines={globalRoutines.scheduledPreview}
+        refreshing={refreshing}
+        onRefresh={() => void refreshInbox()}
+        onSelectTab={setActiveTab}
+        onOpenBot={openBot}
+        onOpenGroup={openGroup}
+        onNewBot={() => newBot()}
+      />
+    ) : effectiveTab === "bots" ? (
+      <BotsDirectory
+        bots={workspaceChats.bots}
+        archivedCount={archivedCount}
+        refreshing={refreshing}
+        onRefresh={() => void refreshInbox()}
+        onOpenBot={openBot}
+        onNewBot={() => newBot()}
+      />
+    ) : effectiveTab === "activity" ? (
+      <ActivityTab
+        activity={activity}
+        status={activityStatus}
+        bots={visible}
+        groups={visibleGroups}
+        toggledSections={collapsed}
+        onToggleSection={toggleCollapsed}
+        openChat={openChat}
+        swipe={activitySwipe}
+        refreshing={refreshing}
+        onRefresh={() => void refreshInbox()}
+      />
+    ) : effectiveTab === "settings" ? (
+      <Account embedded />
+    ) : (
+      <ChatsListPane
+        embedded={embedded}
+        sharing={Boolean(onShareSelect)}
+        showsWorkspaceTabs={showsWorkspaceTabs}
+        initials={initials}
+        activityMode={activityMode}
+        onToggleActivity={showsWorkspaceTabs ? () => setActiveTab("activity") : toggleActivityMode}
+        runCreateAction={runCreateAction}
+        columnInsets={columnInsets}
+        headerTitle={headerTitle?.()}
+        selectedChatId={selectedChatId}
+        compactRows={compactRows}
+        avatarViewport={avatarViewport}
+        rows={rows}
+        renderItem={renderItem}
+        hasListHeader={hasListHeader}
+        listHeader={listHeader}
+        listEmpty={listEmpty}
+        listFooter={listFooter}
+        width={embedded ? inboxWidth : windowWidth}
+        onRefresh={refreshInbox}
+        onRefreshLists={() => {
+          void refreshBots();
+          void loadActivity();
+        }}
+        refreshing={refreshing}
+        jumpSignals={jumpSignals}
+        listRef={listRef}
+        unreadJumpListProps={unreadJump.listProps}
+        unreadJumpOverlay={unreadJump.overlay}
+        onViewableItemsChanged={onViewableItemsChanged}
+      />
+    );
+
   return (
     <View style={styles.screen}>
-      {effectiveTab === "home" ? (
-        <HomeDashboard
-          me={me}
-          bots={workspaceChats.bots}
-          groups={workspaceChats.groups}
-          activity={activity}
-          routines={dashboardRoutines.routines}
-          refreshing={refreshing}
-          onRefresh={() => void refreshInbox()}
-          onSelectTab={setActiveTab}
-          onOpenBot={openBot}
-          onOpenGroup={openGroup}
-          onNewBot={() => newBot()}
-        />
-      ) : effectiveTab === "bots" ? (
-        <BotsDirectory
-          bots={workspaceChats.bots}
-          archivedCount={archivedCount}
-          refreshing={refreshing}
-          onRefresh={() => void refreshInbox()}
-          onOpenBot={openBot}
-          onNewBot={() => newBot()}
-        />
-      ) : effectiveTab === "activity" ? (
-        <ActivityTab
-          activity={activity}
-          status={activityStatus}
-          bots={visible}
-          groups={visibleGroups}
-          toggledSections={collapsed}
-          onToggleSection={toggleCollapsed}
-          openChat={openChat}
-          swipe={activitySwipe}
-          refreshing={refreshing}
-          onRefresh={() => void refreshInbox()}
-        />
-      ) : effectiveTab === "settings" ? (
-        <Account embedded />
-      ) : (
-        <ChatsListPane
-          embedded={embedded}
-          sharing={Boolean(onShareSelect)}
-          showsWorkspaceTabs={showsWorkspaceTabs}
-          initials={initials}
-          activityMode={activityMode}
-          onToggleActivity={
-            showsWorkspaceTabs ? () => setActiveTab("activity") : toggleActivityMode
-          }
-          runCreateAction={runCreateAction}
-          columnInsets={columnInsets}
-          headerTitle={headerTitle?.()}
-          selectedChatId={selectedChatId}
-          compactRows={compactRows}
-          avatarViewport={avatarViewport}
-          rows={rows}
-          renderItem={renderItem}
-          hasListHeader={hasListHeader}
-          listHeader={listHeader}
-          listEmpty={listEmpty}
-          listFooter={listFooter}
-          width={embedded ? inboxWidth : windowWidth}
-          onRefresh={refreshInbox}
-          onRefreshLists={() => {
-            void refreshBots();
-            void loadActivity();
-          }}
-          refreshing={refreshing}
-          jumpSignals={jumpSignals}
-          listRef={listRef}
-          unreadJumpListProps={unreadJump.listProps}
-          unreadJumpOverlay={unreadJump.overlay}
-          onViewableItemsChanged={onViewableItemsChanged}
-        />
-      )}
       {showsWorkspaceTabs ? (
-        <FloatingTabBar
-          activeTab={activeTab}
+        <WorkspaceShell
+          activeTab={effectiveTab}
+          accountName={accountDisplay(me ?? {}, t`Account`).label}
+          initials={initials}
+          notificationCount={teamMetrics.pendingApprovals + (badgeCount ?? 0)}
+          attentionCount={teamMetrics.pendingApprovals}
+          routineCount={globalRoutines.stats.active}
+          columnInsets={columnInsets}
           onSelectTab={setActiveTab}
-          unreadChats={badgeCount ?? 0}
-          pendingAttention={teamMetrics.pendingApprovals}
-        />
-      ) : null}
+          onPressAccount={() => router.push("/account")}
+          onPressSearch={() => router.push("/search")}
+          onPressRoutines={openRoutines}
+          onCreateAction={runCreateAction}
+        >
+          {pane}
+        </WorkspaceShell>
+      ) : (
+        pane
+      )}
       {organizeChat && organizeTarget ? (
         <BotOrganizeModal
           bot={organizeChat}

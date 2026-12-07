@@ -6,6 +6,7 @@ import { useState } from "react";
 import { ActivityIndicator, Alert, StyleSheet, Text, View } from "react-native";
 import { GlassIconButton } from "../components/native/glass-icon-button";
 import { NativeActionButton } from "../components/native/native-action-button";
+import { GlobalRoutinesView } from "../components/routines/global-routines-view";
 import { RoutineList } from "../components/routines/routine-list";
 import { errorText } from "../lib/api/user-error";
 import { useSideInsets } from "../lib/layout/side-insets";
@@ -20,11 +21,16 @@ import {
 } from "../lib/routines/routine-store";
 
 export default function Routines() {
+  const { botId = "", name } = useLocalSearchParams<{ botId?: string; name?: string }>();
+  if (!botId) return <GlobalRoutinesView />;
+  return <BotRoutines botId={botId} name={name} />;
+}
+
+function BotRoutines({ botId, name }: { botId: string; name?: string }) {
   const sideInsets = useSideInsets();
   const { t } = useLingui();
   const router = useRouter();
   const styles = useThemedStyles(createStyles);
-  const { botId = "", name } = useLocalSearchParams<{ botId?: string; name?: string }>();
   const { routines, error } = useBotRoutines(botId);
   const [deleting, setDeleting] = useState(false);
 

@@ -119,6 +119,7 @@ export function setRoutineActive(
         );
         // A newer tap may be waiting to save; the switch keeps showing it.
         await patch((row) => ({ ...row, ...saved, active: row.active }));
+        void queryClient.invalidateQueries({ queryKey: ["global-routines"] });
       },
       onSavingChange: (started) => {
         countWrite(scope, started ? 1 : -1);
@@ -177,6 +178,7 @@ export async function saveBotRoutine(
           ? [...(rows ?? []), saved]
           : (rows ?? []).map((row) => (row.id === saved.id ? saved : row)),
       );
+      void queryClient.invalidateQueries({ queryKey: ["global-routines"] });
     }
     return saved;
   } finally {
@@ -200,6 +202,7 @@ export async function removeBotRoutine(botId: string, routineId: string): Promis
     await writeSaved(queryClient, queryKey, (rows) =>
       (rows ?? []).filter((row) => row.id !== routineId),
     );
+    void queryClient.invalidateQueries({ queryKey: ["global-routines"] });
   } finally {
     countWrite(scope, -1);
   }

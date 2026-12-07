@@ -159,6 +159,54 @@ describe("spaceInboxItems", () => {
     ]);
   });
 
+  it("avoids repeating a section heading that duplicates the space heading or earlier empty duplicate sections", () => {
+    const devSpace = space({
+      id: "space-dev",
+      name: "SEDA AI — Development",
+      isDefault: false,
+      bots: [
+        { ...bot, id: "astra", name: "Astra", sectionId: "sec-1" },
+        { ...bot, id: "forge", name: "Forge", sectionId: "sec-1" },
+      ],
+      botSections: [
+        {
+          id: "sec-1",
+          name: "SEDA AI — Development",
+          position: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+        {
+          id: "sec-2",
+          name: "SEDA AI — Development",
+          position: 1,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+    const secondSpaceWithEmptyDuplicateSection = space({
+      id: "space-other",
+      name: "Other",
+      isDefault: true,
+      bots: [],
+      botSections: [
+        {
+          id: "sec-3",
+          name: "SEDA AI - Development",
+          position: 0,
+          createdAt: "2026-01-01T00:00:00.000Z",
+          updatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+    });
+    const items = spaceInboxItems([devSpace, secondSpaceWithEmptyDuplicateSection]);
+    const headings = items.filter((item) => item.type === "heading").map((item) => item.title);
+    const botIds = items.filter((item) => item.type === "bot").map((item) => item.bot.id);
+    expect(headings).toEqual(["SEDA AI — Development", "Other"]);
+    expect(botIds).toEqual(["astra", "forge"]);
+  });
+
   it("keeps the only empty default space visible without offering deletion", () => {
     const personal = space({ isDefault: true, canDelete: true });
     const items = spaceInboxItems([personal]);
