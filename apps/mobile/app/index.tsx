@@ -953,7 +953,7 @@ function Home({ embedded, onSelectSpace, onShareSelect }: InboxPaneProps & { emb
           initials={initials}
           notificationCount={teamMetrics.pendingApprovals + (badgeCount ?? 0)}
           attentionCount={teamMetrics.pendingApprovals}
-          routineCount={dashboardRoutines.routines.length}
+          routineCount={dashboardRoutines.totalActiveCount}
           columnInsets={columnInsets}
           onSelectTab={setActiveTab}
           onPressAccount={() => router.push("/account")}

@@ -853,9 +853,5 @@ msgid "Dashboard"
 msgstr "ផ្ទាំងគ្រប់គ្រង"
 
 #: apps/mobile/components/dashboard/home-dashboard.tsx
-msgid "Welcome back, {firstName}"
-msgstr "សូមស្វាគមន៍ការត្រឡប់មកវិញ, {firstName}"
-
-#: apps/mobile/components/dashboard/home-dashboard.tsx
 msgid "Open {name} desktop"
 msgstr "បើកកុំព្យូទ័រ {name}"

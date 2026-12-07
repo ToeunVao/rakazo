@@ -149,27 +149,48 @@ export function spaceInboxItems(
     const snoozed = allChats.filter(isSnoozed);
     const chats = allChats.filter((item) => !isSnoozed(item));
     const items: InboxSpaceItem[] = [];
+    const seenCustomHeadings = new Set<string>();
+    const normalizeHeading = (title: string) => title.trim().toLowerCase();
+    const hasSpaceHeading =
+      spaces.length > 1 || !space.isDefault || allChats.length === 0 || space.hasGuests;
     // A Space with guests keeps its heading, which marks them, even as the only one.
-    if (spaces.length > 1 || !space.isDefault || allChats.length === 0 || space.hasGuests) {
+    if (hasSpaceHeading) {
       items.push({ type: "heading", key: space.id, title: space.name, space });
+      seenCustomHeadings.add(normalizeHeading(space.name));
     }
     for (const group of groupBotsForSidebar(chats, space.botSections, {
       includeEmptySections: true,
       labels: { pinned: t`Pinned`, unassigned: t`Unassigned` },
     })) {
       if (group.title) {
-        const key = `${space.id}:${group.key}`;
-        items.push({
-          type: "heading",
-          key,
-          title: group.title,
-          ...(space.id === editableSpaceId && group.key.startsWith("section:")
-            ? { sectionId: group.key.slice("section:".length) }
-            : {}),
-          collapsed: collapsed.has(key),
-          count: group.bots.length,
-        });
-        if (collapsed.has(key)) continue;
+        const isCustomSection = group.key.startsWith("section:");
+        const normalized = normalizeHeading(group.title);
+        // Skip empty custom sections whose heading duplicates the space or an earlier section.
+        if (isCustomSection && group.bots.length === 0 && seenCustomHeadings.has(normalized)) {
+          continue;
+        }
+        // When a non-empty custom section repeats the space heading directly beneath it, keep its
+        // chats directly under the space heading instead of rendering the same title twice.
+        const repeatsSpaceHeading =
+          isCustomSection &&
+          hasSpaceHeading &&
+          normalized === normalizeHeading(space.name) &&
+          items.length === 1;
+        if (isCustomSection) seenCustomHeadings.add(normalized);
+        if (!repeatsSpaceHeading) {
+          const key = `${space.id}:${group.key}`;
+          items.push({
+            type: "heading",
+            key,
+            title: group.title,
+            ...(space.id === editableSpaceId && isCustomSection
+              ? { sectionId: group.key.slice("section:".length) }
+              : {}),
+            collapsed: collapsed.has(key),
+            count: group.bots.length,
+          });
+          if (collapsed.has(key)) continue;
+        }
       }
       for (const item of group.bots) {
         if (item.type === "bot") {

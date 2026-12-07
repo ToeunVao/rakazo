@@ -21,12 +21,21 @@ export function useDashboardRoutines(bots: readonly DashboardBot[], enabled: boo
         },
     { enabled: canQuery },
   );
+  const totalActiveCount = useMemo(
+    () =>
+      (query.data ?? []).reduce(
+        (sum, batch) => sum + batch.routines.filter((routine) => routine.active).length,
+        0,
+      ),
+    [query.data],
+  );
   const routines = useMemo(
     () => scheduledRoutinesFromBatches(query.data, bots, 5),
     [query.data, bots],
   );
   return {
     routines,
+    totalActiveCount,
     isLoading: canQuery && query.isLoading,
     refetch: query.refetch,
   };
