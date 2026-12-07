@@ -175,6 +175,11 @@ const payloadSchemas = {
     machineId: z.string().min(1),
     homeKey: z.string().min(1).optional(),
   }),
+  "computer.member-cleanup": z.object({
+    spaceId: z.string().min(1),
+    userId: z.string().min(1),
+    computerId: z.string().min(1),
+  }),
   "team_chat.engage": z.object({ externalMessageId: z.string().min(1) }),
   "team_chat.ambient": z.object({ conversationId: z.string().min(1) }),
   "cloud_agent.poll": z.object({ agentId: z.string().min(1) }),
@@ -635,6 +640,27 @@ export function machineCleanupJob(machine: UnreferencedMachine, availableAt: Dat
     payload: machine,
     availableAt,
     replaceKey: machineCleanupJobKey(machine.provider, machine.machineId),
+    maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
+  };
+}
+
+export function memberComputerCleanupJobKey(computerId: string): string {
+  return `computer.member-cleanup:${computerId}`;
+}
+
+/**
+ * Deletes a retired member computer with its machine and home: due at `availableAt` as the
+ * backup to the cleanup right after the retirement commits, or now after that cleanup failed.
+ */
+export function memberComputerCleanupJob(
+  payload: BackgroundJobPayloads["computer.member-cleanup"],
+  availableAt?: Date,
+): BackgroundJob {
+  return {
+    name: "computer.member-cleanup",
+    payload,
+    ...(availableAt ? { availableAt } : {}),
+    replaceKey: memberComputerCleanupJobKey(payload.computerId),
     maxAttempts: MACHINE_CLEANUP_MAX_ATTEMPTS,
   };
 }

@@ -5,6 +5,7 @@ import {
   COMPUTER_TOOL_NAMES,
   READ_ONLY_AGENT_TOOLS,
   selectBuiltinToolsForRun,
+  takeoverOffInRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
 
@@ -235,5 +236,34 @@ describe("selectBuiltinToolsForRun", () => {
     expect(offered).toContain("web_search");
     expect(offered).toContain("save_page");
     expect(offered).toContain("user_computer_shell");
+  });
+});
+
+describe("takeover in a private bot's group chat", () => {
+  it("is off only in a group chat with a private bot", () => {
+    expect(takeoverOffInRun({ conversationMode: "private" }, { groupId: "g" })).toBe(true);
+    expect(takeoverOffInRun({ conversationMode: "private" }, { groupId: null })).toBe(false);
+    expect(takeoverOffInRun({ conversationMode: "shared" }, { groupId: "g" })).toBe(false);
+  });
+
+  it("is not offered there, and the model is told why", () => {
+    const tools = (takeoverOff: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: "g",
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        takeoverOff,
+      }).map((tool) => tool.name);
+    expect(tools(false)).toContain("request_takeover");
+    expect(tools(true)).not.toContain("request_takeover");
+    expect(tools(true)).toContain("computer_act");
+
+    const reasons = unavailableBuiltinToolReasons(
+      { groupId: "g", trigger: "user", takeoverOff: true },
+      none,
+    );
+    expect(reasons.request_takeover).toBe("request_takeover is not available in this group chat.");
   });
 });

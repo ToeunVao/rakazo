@@ -21,6 +21,7 @@ import {
   isLostPinnedModel,
   PINNED_COMPUTER_MODEL_LOST_RUN_ERROR,
 } from "../../computers/computer-model-settings.js";
+import { privateChatComputer } from "../../computers/member-computers.js";
 import { formatAgentEnvironmentInstruction } from "../../computers/sandbox/agent-environment.prompt.js";
 import {
   connectedContext,
@@ -379,8 +380,13 @@ export async function loadRunRecords(
         )
       : null;
   const privateMemberUserId = await privateMemberOfRun(deps.prisma, run, thread);
+  const memberComputer = privateMemberUserId
+    ? await privateChatComputer(deps.prisma, bot, privateMemberUserId)
+    : undefined;
   return {
     privateMemberUserId,
+    /** A private chat's run works on its member's own computer, or none. */
+    computerOff: memberComputer === null,
     historyReach,
     ownerComputerRoutine,
     routineItems,
@@ -391,7 +397,7 @@ export async function loadRunRecords(
     channelId,
     messagingChannelRun,
     unknownChannelSourceId,
-    bot,
+    bot: memberComputer ? { ...bot, computerId: memberComputer.id, computer: memberComputer } : bot,
     thread,
     messages,
     peerMessage,
@@ -402,7 +408,10 @@ export async function loadRunRecords(
     main,
     settings,
     configuredMemory,
-    savedSkills,
+    // A member's private skills reach only their own private chat.
+    savedSkills: savedSkills.filter(
+      (skill) => !skill.memberUserId || skill.memberUserId === privateMemberUserId,
+    ),
     agentSkills,
     nonOwnerChatRun,
     replaysToolHistory,

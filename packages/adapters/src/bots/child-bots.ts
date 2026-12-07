@@ -15,7 +15,7 @@ import {
   GROUP_MEMBER_MIN,
 } from "@rakazo/contracts";
 import { ACTIVE_RUN_STATUSES, ClientError, retry } from "@rakazo/core";
-import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
+import type { Computer, Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   BotCreationLockedError,
   assertCanChangeBot,
@@ -31,13 +31,14 @@ import {
   legacyTeamHomeKey,
   pageImageStorageKeys,
   recordComputerRunEnd,
+  retireMemberComputers,
   runAsSystem,
   runAsSystemInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
   withTransactionRetry,
 } from "@rakazo/db";
-import { getLogger } from "@rakazo/logging";
+import { bestEffort, getLogger } from "@rakazo/logging";
 import {
   checkpointAndStopComputer,
   isTeamBotFolderName,
@@ -45,6 +46,7 @@ import {
   teamBrowserProfileName,
   withCleanupDeadline,
 } from "../computers/computer-workspace.js";
+import { deleteRetiredMemberComputers } from "../computers/member-computers.js";
 import { isSandboxGoneError } from "../computers/sandbox/sandbox-errors.js";
 import { sandboxKindCapabilities } from "../computers/sandbox/sandbox-kind-capabilities.js";
 import { BrowserStoppedReleaseError } from "../computers/screens/computer-screens.js";
@@ -407,18 +409,26 @@ export async function archiveBot(
   const currentDedicated = dedicated
     ? await deps.prisma.computer.findUnique({ where: { id: dedicated.id } })
     : null;
-  if (currentDedicated?.providerRef && currentDedicated.state === "running") {
-    const ref = toComputerRef(currentDedicated);
-    await checkpointAndStopComputer(deps, currentDedicated, ref, context);
+  // Each member's own computer for it stops with it too, files kept for a restore. One that
+  // fails to stop leaves the others stopping.
+  const members = await deps.prisma.computer.findMany({
+    where: { scope: "member", memberBotId: bot.id, state: "running", providerRef: { not: null } },
+  });
+  await Promise.all(
+    members.map((computer) =>
+      bestEffort("stop a member's computer with its archived bot", stopRunning(computer)),
+    ),
+  );
+  if (currentDedicated?.providerRef && currentDedicated.state === "running")
+    await stopRunning(currentDedicated);
+
+  async function stopRunning(computer: Computer) {
+    await checkpointAndStopComputer(deps, computer, toComputerRef(computer), context);
     await deps.prisma.computer.updateMany({
-      where: {
-        id: currentDedicated.id,
-        state: "running",
-        providerRef: currentDedicated.providerRef,
-      },
+      where: { id: computer.id, state: "running", providerRef: computer.providerRef },
       data: { state: "stopped" },
     });
-    await recordComputerRunEnd(deps.prisma, currentDedicated, "stopped");
+    await recordComputerRunEnd(deps.prisma, computer, "stopped");
   }
 }
 
@@ -547,6 +557,8 @@ export async function destroyBot(
         },
       });
       const meetingRetirements = await deps.meetings?.recordBotRetirements(tx, bot);
+      // Under the bot's lock, so a member's computer being made now waits and then is refused.
+      const memberComputers = await retireMemberComputers(tx, deps.jobs, { memberBotId: bot.id });
       await tx.bot.delete({ where: { id: bot.id } });
       if (webhookSecretId) {
         await tx.secret.deleteMany({
@@ -562,6 +574,7 @@ export async function destroyBot(
         ],
         removedGroupIds: groupCleanup.removedGroupIds,
         meetingRetirements,
+        memberComputers,
         directMemory,
         groupMemberMemory: groupMemberMemory.map((run) => run.thread),
         groupMemory: groupCleanup.memory,
@@ -640,6 +653,7 @@ export async function destroyBot(
     await recordComputerRunEnd(deps.prisma, { id: dedicated.id }, "deleted");
     await removeAgentHome(deps.home, dedicated.homeKey, deps.dataDir).catch(() => undefined);
   }
+  await deleteRetiredMemberComputers(deps, deletion.memberComputers, context);
   await removeTeamBrowserProfile(deps, bot.id, sharedComputer, context);
   await removeTeamBotWorkspace(deps, bot, context).catch((error) => {
     getLogger().error("team bot folder cleanup", error);

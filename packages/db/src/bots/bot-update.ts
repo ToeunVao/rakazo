@@ -50,6 +50,10 @@ export async function commitBotUpdate(
     expectedUserAvatarSet?: { userId: string; botAvatarSet: string };
     instructionRestore?: { versionId: string; undo?: boolean };
     reason?: string;
+    /**
+     * Runs in a mode switch's transaction; what it returns runs once the switch has committed.
+     */
+    onModeSwitch?: (tx: Prisma.TransactionClient) => Promise<(() => Promise<void>) | undefined>;
   },
   appendEvent: AppendEvent = appendEventInTransaction,
 ): Promise<{ id: string; name: string; description: string } | null> {
@@ -144,7 +148,11 @@ export async function commitBotUpdate(
         options.botId,
         data.conversationMode !== undefined,
       );
-    if (data.conversationMode !== undefined) await assertBotIdleForModeSwitch(tx, options.botId);
+    let afterModeSwitch: (() => Promise<void>) | undefined;
+    if (data.conversationMode !== undefined) {
+      await assertBotIdleForModeSwitch(tx, options.botId);
+      afterModeSwitch = await options.onModeSwitch?.(tx);
+    }
     if (typeof instructions === "string" || options.instructionRestore) {
       await writeBotInstructions(tx, {
         botId: options.botId,
@@ -184,10 +192,11 @@ export async function commitBotUpdate(
       }
       return results;
     });
-    return { updated, notified };
+    return { updated, notified, afterModeSwitch };
   }, THREAD_LOCK_TRANSACTION_OPTIONS);
 
   if (!committed) return null;
+  await committed.afterModeSwitch?.();
   await Promise.all(
     committed.notified.map(({ threadId, seq }) =>
       options.notify(threadId, seq).catch((error) => {
