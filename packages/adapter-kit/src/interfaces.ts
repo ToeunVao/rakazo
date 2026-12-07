@@ -7,6 +7,7 @@ import type {
   AgentRuntimeCapabilities,
   AgentRuntimeEvent,
   ArtifactPut,
+  ArtifactStreamPut,
   AutoReviewCapabilities,
   AutoReviewRequest,
   AutoReviewResult,
@@ -50,6 +51,7 @@ import type {
   ControlLeaseRef,
   MemoryCapabilities,
   MemoryCommitRequest,
+  MemoryEditContext,
   MemoryExportRequest,
   MemoryReadRequest,
   MemoryRemoveRequest,
@@ -67,6 +69,8 @@ import type {
   PageBrowserResult,
   PortableFile,
   ProcessEvent,
+  RealtimeVoiceSession,
+  RealtimeVoiceSessionRequest,
   SandboxCapabilities,
   ScreenRequest,
   ScreenSession,
@@ -390,9 +394,9 @@ export interface MemoryStore {
   describe(): AdapterDescriptor<MemoryCapabilities>;
   read(request: MemoryReadRequest, context: AdapterContext): Promise<MemorySnapshot>;
   search(request: MemorySearchRequest, context: AdapterContext): Promise<MemorySearchResult[]>;
-  commit(request: MemoryCommitRequest, context: AdapterContext): Promise<MemoryRevision>;
+  commit(request: MemoryCommitRequest, context: MemoryEditContext): Promise<MemoryRevision>;
   /** Delete one document and its history; `removed` is false when nothing matched. */
-  remove(request: MemoryRemoveRequest, context: AdapterContext): Promise<{ removed: boolean }>;
+  remove(request: MemoryRemoveRequest, context: MemoryEditContext): Promise<{ removed: boolean }>;
   exportMarkdown(
     request: MemoryExportRequest,
     context: AdapterContext,
@@ -517,6 +521,11 @@ export interface JobQueueOrder {
 export interface JobWorkerHost {
   start(handlers: BackgroundJobHandlers): Promise<void>;
   stop(): Promise<void>;
+  /**
+   * When one of the host's job runners stopped taking jobs, while it has not come back. Unset
+   * while every runner takes jobs; a host with no runner that can stop leaves it out.
+   */
+  jobsDownSince?(): number | undefined;
 }
 
 export interface HomeExportOptions {
@@ -599,7 +608,16 @@ export interface KeyProvider {
 export interface ArtifactStore {
   describe(): AdapterDescriptor<{ stream: boolean }>;
   put(artifact: ArtifactPut, context: AdapterContext): Promise<{ id: string; hash: string }>;
+  /** Store bytes from an async stream without buffering the full artifact in memory. */
+  putStream(
+    artifact: ArtifactStreamPut,
+    context: AdapterContext,
+  ): Promise<{ id: string; hash: string }>;
   get(id: string, context: AdapterContext): Promise<Uint8Array>;
+  /** Stream decrypted plaintext bytes without buffering the full artifact in memory. */
+  getStream(id: string, context: AdapterContext): AsyncIterable<Uint8Array>;
+  /** Read the complete original within the plaintext byte limit, or reject. */
+  getBounded?(id: string, context: AdapterContext, maxBytes: number): Promise<Uint8Array>;
   remove(id: string, context: AdapterContext): Promise<void>;
 }
 
@@ -710,6 +728,8 @@ export interface BillingProvider {
   createPortal(input: { customerId: string; returnUrl: string }): Promise<{ url: string }>;
   /** Current subscription for the customer, preferring one that grants access. */
   getCustomerSubscription(customerId: string): Promise<BillingSubscriptionSnapshot | null>;
+  /** The earliest positive paid invoice, for providers whose snapshot may show a later charge. */
+  firstPaymentAt?(subscriptionId: string): Promise<Date | null>;
   /** Sets seats on the customer's subscription; a no-op when none can still take updates. */
   updateSeats(customerId: string, seats: number): Promise<void>;
   cancelCustomerSubscriptions(customerId: string): Promise<void>;
@@ -749,6 +769,11 @@ export interface VoiceProvider {
     request: VoiceTranscribeRequest,
     context: AdapterContext,
   ): Promise<{ text: string; usage?: VoiceUsage; providerRequestId?: string }>;
+  /** Opens a live speech-to-speech session, for providers whose capabilities set `realtime`. */
+  openRealtimeSession?(
+    request: RealtimeVoiceSessionRequest,
+    context: AdapterContext,
+  ): Promise<RealtimeVoiceSession>;
 }
 
 /**

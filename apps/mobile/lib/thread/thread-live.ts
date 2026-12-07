@@ -1,5 +1,6 @@
 import {
   abortableDelay,
+  applyEventToThreadView,
   createRefreshCoalescer,
   errorStatus,
   isRetryableError,
@@ -7,7 +8,6 @@ import {
   messageUnreadFor,
   needsThreadSnapshotAfterEvent,
   reconnectDelayMs,
-  reduceThreadSnapshot,
   rememberTerminalRun,
   retryDelayMs,
 } from "@rakazo/core";
@@ -21,8 +21,9 @@ import { currentSessionGeneration } from "../api/session";
 import { errorText } from "../api/user-error";
 import { getHapticsEnabled, hapticSuccess } from "../native/haptics";
 import { noteRunCompleted } from "../platform/store-review";
+import type { MobileThreadView } from "./thread-history";
 import type { ThreadJumpAnchor } from "./thread-jump";
-import type { PinnedThreadWindow } from "./thread-window";
+import type { PinnedScrollTarget } from "./thread-window";
 
 type FeedbackBoundary = {
   cursor: number | null;
@@ -39,6 +40,7 @@ const FEEDBACK_HEAD_BUDGET_MS = 250;
  */
 export function useThreadLiveSubscription({
   botId,
+  chatThreadId,
   groupId,
   foreground,
   focused = false,
@@ -47,21 +49,22 @@ export function useThreadLiveSubscription({
   userId,
   messageId,
   historyEpoch,
-  expandedHistoryThread,
-  pinnedAroundRef,
+  pinnedScrollTarget,
   jumpScrollTarget,
   jumpAnchor,
-  snapRef,
+  viewRef,
   terminalRunIds,
   readVisibleTarget,
   showSavedThread,
   refresh,
-  commitSnap,
+  commitView,
   setError,
   refreshMentionBots,
   markReadIfVisible,
 }: {
   botId?: string;
+  /** The bot's chat for this person: a new one, after a switch to or from private chats, starts over. */
+  chatThreadId?: string;
   groupId?: string;
   foreground: boolean;
   focused?: boolean;
@@ -72,16 +75,15 @@ export function useThreadLiveSubscription({
   /** A pending search jump, which loads its own page instead of the latest one. */
   messageId?: string;
   historyEpoch: RefObject<number>;
-  expandedHistoryThread: RefObject<string | null>;
-  pinnedAroundRef: RefObject<PinnedThreadWindow | null>;
+  pinnedScrollTarget: RefObject<PinnedScrollTarget | null>;
   jumpScrollTarget: RefObject<string | null>;
   jumpAnchor: RefObject<ThreadJumpAnchor>;
-  snapRef: RefObject<MobileSnapshot | null>;
+  viewRef: RefObject<MobileThreadView | null>;
   terminalRunIds: RefObject<Set<string>>;
   readVisibleTarget: RefObject<string | null>;
   showSavedThread: (signal: AbortSignal) => void;
   refresh: () => Promise<MobileSnapshot | undefined>;
-  commitSnap: (next: MobileSnapshot | null) => void;
+  commitView: (next: MobileThreadView | null) => void;
   setError: (error: string | null) => void;
   refreshMentionBots: () => Promise<unknown>;
   markReadIfVisible: () => void;
@@ -99,7 +101,7 @@ export function useThreadLiveSubscription({
     liveCursor.current = null;
     liveProjectionFloor.current = -1;
     completedRuns.current.clear();
-  }, [botId, groupId, sessionEpoch]);
+  }, [botId, chatThreadId, groupId, sessionEpoch]);
 
   useEffect(() => {
     feedbackBoundary.current = null;
@@ -157,7 +159,7 @@ export function useThreadLiveSubscription({
       boundary.pending.clear();
       if (feedbackBoundary.current === boundary) feedbackBoundary.current = null;
     };
-  }, [botId, groupId, foreground, focused, readOnly, sessionEpoch]);
+  }, [botId, chatThreadId, groupId, foreground, focused, readOnly, sessionEpoch]);
 
   useEffect(() => {
     // Resume the same chat from its applied cursor so pinned and expanded windows catch up.
@@ -169,10 +171,12 @@ export function useThreadLiveSubscription({
     const sessionGeneration = currentSessionGeneration();
     // Guards are checked when the queued read starts, not when it was requested.
     const snapshotRefresh = createRefreshCoalescer(async () => {
+      const current = viewRef.current;
       if (
         sessionGeneration === currentSessionGeneration() &&
         !jumpScrollTarget.current &&
-        !expandedHistoryThread.current
+        !current?.expandedHistory &&
+        !current?.jumpedWindow
       ) {
         await refresh();
       }
@@ -251,15 +255,14 @@ export function useThreadLiveSubscription({
               if (!shouldProject && !newEvent) return;
               if (shouldProject) {
                 if (event.type === "thread.cleared") {
-                  expandedHistoryThread.current = null;
-                  pinnedAroundRef.current = null;
+                  pinnedScrollTarget.current = null;
                   jumpScrollTarget.current = null;
                   jumpAnchor.current.release();
                   historyEpoch.current += 1;
                 }
-                const previous = snapRef.current;
-                const reduced = reduceThreadSnapshot(previous, event);
-                if (reduced !== previous) commitSnap(reduced);
+                const previous = viewRef.current;
+                const reduced = previous ? applyEventToThreadView(previous, event) : null;
+                if (reduced !== previous) commitView(reduced);
               }
               if (event.type === "bot.updated") {
                 void refreshMentionBots();
@@ -298,7 +301,8 @@ export function useThreadLiveSubscription({
           if (abort.signal.aborted || sessionGeneration !== currentSessionGeneration()) break;
         }
         let refreshFailure: unknown;
-        if (!jumpScrollTarget.current && !expandedHistoryThread.current) {
+        const current = viewRef.current;
+        if (!jumpScrollTarget.current && !current?.expandedHistory && !current?.jumpedWindow) {
           refreshFailure = await refresh().then(
             () => undefined,
             (error: unknown) => error,
@@ -320,6 +324,7 @@ export function useThreadLiveSubscription({
     };
   }, [
     botId,
+    chatThreadId,
     groupId,
     foreground,
     readOnly,

@@ -10,9 +10,17 @@ import {
   stopsRunHelpers,
   subagentBlockFromPayload,
 } from "../messages/events.js";
-import { mergeThreadHistory, upsertMessageById } from "../messages/message-pages.js";
+import type { ThreadHistory, ThreadView } from "../messages/message-pages.js";
+import {
+  applyThreadImageSkips,
+  createThreadView,
+  mergeThreadHistory,
+  reconcileThreadViewRefresh,
+  recordThreadImageSkips,
+  upsertMessageById,
+} from "../messages/message-pages.js";
 import { payloadAuthor, replyMetadata } from "../messages/message-replies.js";
-import { isFeedbackReceiptMessage } from "../messages/message-text.js";
+import { isMidTurnCardMessage } from "../messages/message-text.js";
 import {
   BACKGROUND_HELPER_TRIGGER,
   isActive,
@@ -45,12 +53,10 @@ export type LiveThreadMessage = Omit<ThreadMessage, "threadId" | "seq" | "create
   Partial<Pick<ThreadMessage, "threadId" | "seq" | "createdAt">>;
 
 /** The parts of a thread snapshot that live events patch; each app's snapshot extends it. */
-export type LiveThreadSnapshot = {
-  threadId: string;
+export type LiveThreadSnapshot = ThreadHistory<LiveThreadMessage> & {
   groupId?: string;
   botId?: string;
   cursor?: number;
-  olderCursor: number | null;
   messages: LiveThreadMessage[];
   run: LiveThreadRun | null;
   activeRuns?: LiveThreadRun[];
@@ -116,7 +122,8 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
   }
 
   if (event.type === "thread.cleared") {
-    return { ...prev, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
+    const { skippedImageIds: _skips, ...rest } = prev;
+    return { ...rest, cursor, messages: [], olderCursor: null, run: null, activeRuns: [] };
   }
   if (event.type === "run.started") {
     // Background runs (ticket work) stay invisible in the transcript; the server
@@ -341,6 +348,22 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
     const blocks = (payload.blocks as ThreadMessage["blocks"] | undefined) ?? [];
     const id = String(payload.messageId ?? event.id ?? `msg:${cursor ?? 0}`);
     const known = prev.messages.find((message) => message.id === id);
+    // An attachment edit changes a saved user message in place. An unloaded older message
+    // comes back with the edit when the reader pages to it.
+    if (event.type === "thread.message.updated" && payload.role === "user") {
+      const skipped = blocks.flatMap((block) =>
+        block.kind === "image" && block.skipModel ? [block.artifactId] : [],
+      );
+      return recordThreadImageSkips(
+        {
+          ...prev,
+          cursor,
+          messages: known ? upsertMessageById(prev.messages, { ...known, blocks }) : prev.messages,
+        },
+        id,
+        skipped,
+      );
+    }
     // The message's own seq, which a pending send matches to recognize its echo.
     const seq = typeof payload.seq === "number" ? payload.seq : known?.seq;
     const next: LiveThreadMessage = {
@@ -380,8 +403,8 @@ function reduce(prev: LiveThreadSnapshot, event: ThreadSnapshotEvent): LiveThrea
       ? activeThreadRuns(prev).filter((run) => run.id !== requestRunId)
       : prev.activeRuns;
     const messages = upsertMessageById(without, next);
-    // A receipt is posted mid-turn. The streamed reply keeps growing below it.
-    if (live && isFeedbackReceiptMessage(blocks)) messages.push(live);
+    // Tool cards can be posted mid-turn. The streamed reply keeps growing below it.
+    if (live && isMidTurnCardMessage(blocks)) messages.push(live);
     return {
       ...prev,
       cursor,
@@ -613,4 +636,178 @@ export function reconcileRefreshedThread<
   }
 
   return { snapshot, computer };
+}
+
+/**
+ * Apply one live SSE event to a `ThreadView`. Events always fold into `live`; `thread.cleared`
+ * clears `jumpedWindow` and `expandedHistory`; updates targeting an existing message in
+ * `jumpedWindow` update that row in place without leaking older rows into `live` or changing the
+ * window's cursors or message ID set.
+ */
+export function applyEventToThreadView<S extends LiveThreadSnapshot>(
+  view: ThreadView<S, S["messages"][number]>,
+  event: ThreadSnapshotEvent,
+): ThreadView<S, S["messages"][number]> {
+  if (event.threadId !== undefined && event.threadId !== view.live.threadId) return view;
+  if (event.seq !== undefined && view.live.cursor !== undefined && event.seq <= view.live.cursor) {
+    return view;
+  }
+  if (event.type === "thread.cleared") {
+    const live = reduceThreadSnapshot(view.live, event) ?? view.live;
+    return { ...view, live, expandedHistory: false, jumpedWindow: null };
+  }
+  const payload = event.payload ?? {};
+  const updatedId =
+    event.type === "thread.message.updated"
+      ? String(payload.messageId ?? event.id ?? `msg:${event.seq ?? view.live.cursor ?? 0}`)
+      : null;
+  const inLive = updatedId !== null && view.live.messages.some((m) => m.id === updatedId);
+  const windowKnown =
+    updatedId !== null
+      ? (view.jumpedWindow?.messages.find((m) => m.id === updatedId) ?? null)
+      : null;
+  const inWindow = windowKnown !== null;
+
+  let nextLive: S;
+  // A non-user update to a message not present in `live` (whether in `jumpedWindow`, unloaded
+  // history, or across an SSE gap) must neither insert a gapped row into `live.messages` nor strip
+  // active `progress:`/`subagent:` rows in `live.messages`. Still advance `cursor` and settle any
+  // answered background helper run (falling back to `windowKnown?.runId` if `event.runId` is omitted).
+  if (event.type === "thread.message.updated" && !inLive && payload.role !== "user") {
+    const blocks = (payload.blocks as ThreadMessage["blocks"] | undefined) ?? [];
+    const cursor = event.seq ?? view.live.cursor;
+    const requestRunId = event.runId ?? windowKnown?.runId;
+    const answeredHelper =
+      blocks.some((block) => block.kind === "ask") &&
+      blocks.every((block) => block.kind !== "ask" || block.status === "answered") &&
+      activeThreadRuns(view.live).some(
+        (run) => run.id === requestRunId && run.trigger === BACKGROUND_HELPER_TRIGGER,
+      );
+    const activeRuns = answeredHelper
+      ? activeThreadRuns(view.live).filter((run) => run.id !== requestRunId)
+      : view.live.activeRuns;
+    const nextRun =
+      answeredHelper && view.live.run?.id === requestRunId
+        ? (activeRuns?.[0] ?? null)
+        : view.live.run;
+    nextLive =
+      cursor === view.live.cursor &&
+      activeRuns === view.live.activeRuns &&
+      nextRun === view.live.run
+        ? view.live
+        : {
+            ...view.live,
+            cursor,
+            activeRuns,
+            run: nextRun,
+          };
+  } else {
+    nextLive = reduceThreadSnapshot(view.live, event) ?? view.live;
+  }
+
+  let nextWindow = view.jumpedWindow;
+  if (nextWindow) {
+    const shouldPatchWindow =
+      inWindow || event.type === "thread.cloud_agent" || stopsRunHelpers(event);
+    if (shouldPatchWindow) {
+      const synthetic: LiveThreadSnapshot = {
+        ...view.live,
+        messages: [...nextWindow.messages],
+      };
+      const reduced = reduceThreadSnapshot(synthetic, event);
+      if (reduced && reduced.messages !== synthetic.messages) {
+        const updatedById = new Map(reduced.messages.map((message) => [message.id, message]));
+        let changed = false;
+        const patched = nextWindow.messages.map((message) => {
+          const replacement = updatedById.get(message.id) as S["messages"][number] | undefined;
+          if (!replacement || replacement === message) return message;
+          changed = true;
+          return replacement;
+        });
+        const skipped = applyThreadImageSkips(nextLive, changed ? patched : nextWindow.messages);
+        const anyChanged =
+          changed || skipped.some((message, index) => message !== nextWindow!.messages[index]);
+        if (anyChanged) {
+          nextWindow = { ...nextWindow, messages: skipped };
+        }
+      }
+    }
+  }
+
+  if (nextLive === view.live && nextWindow === view.jumpedWindow) return view;
+  return { ...view, live: nextLive, jumpedWindow: nextWindow };
+}
+
+/** Reflect a committed send receipt on `live`, preserving any open `jumpedWindow` and `expandedHistory`. */
+export function applySendReceiptToThreadView<S extends LiveThreadSnapshot>(
+  view: ThreadView<S, S["messages"][number]> | null,
+  receipt: { botId: string; runId: string; taskId: string; createdAt?: string },
+  terminalRunIds: ReadonlySet<string> = new Set(),
+): ThreadView<S, S["messages"][number]> | null {
+  if (!view) return null;
+  const nextLive = applyThreadSendReceipt(view.live, receipt, terminalRunIds) ?? view.live;
+  if (nextLive === view.live) return view;
+  return { ...view, live: nextLive };
+}
+
+/** Empty an open thread locally after it was cleared, dropping any jumped or expanded history. */
+export function clearThreadView<S extends LiveThreadSnapshot>(
+  view: ThreadView<S, S["messages"][number]>,
+): ThreadView<S, S["messages"][number]> {
+  return createThreadView({ ...view.live, messages: [], olderCursor: null, run: null }, "live");
+}
+
+/** Reconcile a `threads.get` refresh into a `ThreadView` together with computer/takeover state. */
+export function reconcileRefreshedThreadView<
+  C extends { busyBotName?: string | null },
+  S extends LiveThreadSnapshot & { computer?: C },
+>(
+  prev: ThreadView<S, S["messages"][number]> | null,
+  snap: S,
+  prevComputer: C | null,
+  preserveLoadedHistory: boolean | "always" = true,
+): { view: ThreadView<S, S["messages"][number]>; computer: C | null } {
+  const sameThread = Boolean(prev && prev.live.threadId === snap.threadId);
+  if (!sameThread || !prev) {
+    const reconciled = reconcileRefreshedThread(null, snap, prevComputer, false);
+    return {
+      view: createThreadView(reconciled.snapshot, "live"),
+      computer: reconciled.computer,
+    };
+  }
+  if (prev.source === "live" && (snap.cursor ?? -1) < (prev.live.cursor ?? -1)) {
+    const reconciled = reconcileRefreshedThread(prev.live, snap, prevComputer, false);
+    return {
+      view: reconciled.snapshot === prev.live ? prev : { ...prev, live: reconciled.snapshot },
+      computer: reconciled.computer,
+    };
+  }
+  const nextView = reconcileThreadViewRefresh(prev, snap, preserveLoadedHistory);
+  let snapshot = nextView.live;
+  let computer = snap.computer ?? null;
+  const localWaiting =
+    prev.source === "live" &&
+    prev.live.cursor === snapshot.cursor &&
+    prev.live.run?.status === "waiting_takeover" &&
+    snapshot.run?.id === prev.live.run.id &&
+    snapshot.run.status !== "waiting_takeover" &&
+    isActive(snapshot.run.status as RunStatus);
+
+  if (localWaiting && snapshot.run) {
+    const runId = snapshot.run.id;
+    snapshot = {
+      ...snapshot,
+      run: { ...snapshot.run, status: "waiting_takeover" },
+      activeRuns: snapshot.activeRuns?.map((run) =>
+        run.id === runId ? { ...run, status: "waiting_takeover" } : run,
+      ),
+    };
+    if (computer?.busyBotName) computer = { ...computer, busyBotName: null };
+  } else if (snapshot.run?.status === "waiting_takeover" && computer?.busyBotName) {
+    computer = { ...computer, busyBotName: null };
+  }
+  return {
+    view: snapshot === nextView.live ? nextView : { ...nextView, live: snapshot },
+    computer,
+  };
 }

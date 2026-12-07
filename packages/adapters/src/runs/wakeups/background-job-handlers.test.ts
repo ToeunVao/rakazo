@@ -20,6 +20,7 @@ import {
   retainRunConversation,
   settleRetainedConversation,
 } from "../../memory/conversation-memory.js";
+import { runMemoryDreaming } from "../../memory/dreaming/index.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
 import type { EncryptedSecretStore } from "../../secrets/secrets.js";
 import { createRunExecutor } from "../executor/executor.js";
@@ -29,6 +30,9 @@ vi.mock("../../memory/conversation-memory.js", () => ({
   abandonRetainedConversation: vi.fn(async () => undefined),
   retainRunConversation: vi.fn(async () => ({})),
   settleRetainedConversation: vi.fn(async () => ({ settled: true })),
+}));
+vi.mock("../../memory/dreaming/index.js", () => ({
+  runMemoryDreaming: vi.fn(async () => ({ outcome: "noop" })),
 }));
 vi.mock("../../runtime/context/history-compaction.js", () => ({
   compactHistory: vi.fn(async () => undefined),
@@ -40,6 +44,8 @@ vi.mock("../../computers/screens/computer-control.js", async (importOriginal) =>
 
 const owner = { spaceId: "space-1", userId: "user-1" };
 const owned = () => ({ findUnique: vi.fn(async () => owner) });
+const unpaused = () => ({ findUnique: vi.fn(async () => ({ pausedAt: null })) });
+const missing = () => ({ findUnique: vi.fn(async () => null) });
 
 it("runs post-clear memory purge as its captured tenant after source rows are deleted", async () => {
   const purgeHistory = vi.fn(async () => {
@@ -88,7 +94,13 @@ describe("createBackgroundJobHandlers", () => {
     };
     const handlers = createBackgroundJobHandlers({
       executor: { continueRun },
-      prisma: { run: owned() },
+      prisma: {
+        run: owned(),
+        space: unpaused(),
+        messagingOutbound: missing(),
+        externalMessage: missing(),
+        externalConversation: missing(),
+      },
       events: { publishSpaceChange },
       workerId: "worker-1",
       messagingDelivery: delivery,
@@ -152,7 +164,7 @@ describe("createBackgroundJobHandlers", () => {
   });
 
   it("compacts the requested thread with the runtime, job publisher, and model key it was given", async () => {
-    const prisma = { thread: owned() } as unknown as PrismaClient;
+    const prisma = { thread: owned(), space: unpaused() } as unknown as PrismaClient;
     const runtime = {} as unknown as AgentRuntime;
     const jobs = {} as unknown as JobPublisher & JobQueueOrder;
     const secretStore = {} as unknown as EncryptedSecretStore;
@@ -205,7 +217,7 @@ describe("createBackgroundJobHandlers", () => {
                 typeof createRunExecutor
               >[0])
             : ({ contextStrategy } as ReturnType<typeof createRunExecutor>),
-        prisma: { thread: owned() } as unknown as PrismaClient,
+        prisma: { thread: owned(), space: unpaused() } as unknown as PrismaClient,
         sandbox: {} as unknown as SandboxProvider,
         home: {} as unknown as AgentHomeStore,
         artifacts: {} as unknown as ArtifactStore,
@@ -258,6 +270,39 @@ describe("createBackgroundJobHandlers", () => {
     lookups.findUnique.mockResolvedValueOnce(null as never);
     await handlers["run.continue"]({ runId: "run-gone" });
     expect(continueRun).toHaveBeenCalledTimes(2);
+  });
+
+  it("holds a paused Space's jobs without running them, but still stops its runs", async () => {
+    const wakeRoutine = vi.fn(async () => undefined);
+    const continueRun = vi.fn(async () => undefined);
+    const sendJob = vi.fn(async () => undefined);
+    const handlers = createBackgroundJobHandlers({
+      executor: { wakeRoutine, continueRun } as unknown as ReturnType<typeof createRunExecutor>,
+      prisma: {
+        routine: owned(),
+        run: owned(),
+        thread: owned(),
+        messagingOutbound: {
+          findUnique: vi.fn(async () => ({ threadId: "thread-1", identityId: null })),
+        },
+        space: { findUnique: vi.fn(async () => ({ pausedAt: new Date() })) },
+      } as unknown as PrismaClient,
+      events: { publishSpaceChange: vi.fn(async () => undefined) } as unknown as ThreadEvents,
+      workerId: "worker-1",
+      messagingDelivery: { sendJob, deliverRun: vi.fn(async () => undefined) },
+    } as unknown as Parameters<typeof createBackgroundJobHandlers>[0]);
+
+    const held = expect.objectContaining({ name: "RetryJobLaterError", held: true });
+    await expect(
+      handlers["routine.wakeup"]({ routineId: "routine-1", scheduledFor: "2026-12-02T09:00Z" }),
+    ).rejects.toEqual(held);
+    await expect(handlers["messaging.send"]({ outboundId: "outbound-1" })).rejects.toEqual(held);
+    expect(wakeRoutine).not.toHaveBeenCalled();
+    expect(sendJob).not.toHaveBeenCalled();
+
+    // The executor cancels a run of a paused Space rather than leaving it queued.
+    await handlers["run.continue"]({ runId: "run-1" });
+    expect(continueRun).toHaveBeenCalledExactlyOnceWith("run-1", "worker-1");
   });
 
   it("tries a control release again later when the computer provider is unreachable", async () => {
@@ -417,7 +462,7 @@ describe("memory.retain-turn", () => {
     const run = { findUnique: vi.fn(async () => (runExists ? owner : null)) };
     const handlers = createBackgroundJobHandlers({
       executor: {} as unknown as ReturnType<typeof createRunExecutor>,
-      prisma: { run } as unknown as PrismaClient,
+      prisma: { run, space: unpaused() } as unknown as PrismaClient,
       sandbox: {} as unknown as SandboxProvider,
       home: {} as unknown as AgentHomeStore,
       artifacts: {} as unknown as ArtifactStore,
@@ -613,7 +658,7 @@ describe("memory.retain-turn", () => {
 
 describe("lifecycle email job", () => {
   const job = {
-    kind: "model-connection",
+    kind: "model-credit",
     organizationId: "org-1",
     userId: "user-1",
     message: { subject: "Subject", text: "Text" },
@@ -633,5 +678,94 @@ describe("lifecycle email job", () => {
     });
     await handlers(sent)["email.lifecycle"](job);
     expect(sent).toHaveBeenCalledWith(job);
+  });
+});
+
+describe("memory.dream", () => {
+  it("delegates memory.dream jobs to runMemoryDreaming and forces manual triggers", async () => {
+    const resolveModel = vi.fn();
+    const handlers = createBackgroundJobHandlers({
+      executor: { resolveModel } as unknown as ReturnType<typeof createRunExecutor>,
+      prisma: { space: unpaused() } as unknown as PrismaClient,
+      sandbox: {} as unknown as SandboxProvider,
+      home: {} as unknown as AgentHomeStore,
+      artifacts: {} as unknown as ArtifactStore,
+      jobs: {} as unknown as JobPublisher & JobQueueOrder,
+      events: {} as unknown as ThreadEvents,
+      workerId: "worker-1",
+      runtime: {} as unknown as AgentRuntime,
+      secretStore: {} as unknown as EncryptedSecretStore,
+      memoryProviders: { resolve: vi.fn(async () => null) },
+    });
+
+    await handlers["memory.dream"]({
+      spaceId: "space-1",
+      scope: "bot",
+      botId: "bot-1",
+      triggerReason: "manual",
+    });
+
+    expect(runMemoryDreaming).toHaveBeenCalledWith(
+      expect.objectContaining({ resolveModel }),
+      expect.objectContaining({
+        spaceId: "space-1",
+        scope: "bot",
+        botId: "bot-1",
+        triggerReason: "manual",
+        force: true,
+        deferFailureRecord: false,
+      }),
+    );
+  });
+
+  it("throws on failed intermediate attempt with deferFailureRecord and settles on final attempt", async () => {
+    const handlers = createBackgroundJobHandlers({
+      executor: {} as unknown as ReturnType<typeof createRunExecutor>,
+      prisma: { space: unpaused() } as unknown as PrismaClient,
+      sandbox: {} as unknown as SandboxProvider,
+      home: {} as unknown as AgentHomeStore,
+      artifacts: {} as unknown as ArtifactStore,
+      jobs: {} as unknown as JobPublisher & JobQueueOrder,
+      events: {} as unknown as ThreadEvents,
+      workerId: "worker-1",
+      runtime: {} as unknown as AgentRuntime,
+      secretStore: {} as unknown as EncryptedSecretStore,
+      memoryProviders: { resolve: vi.fn(async () => null) },
+    });
+
+    vi.mocked(runMemoryDreaming).mockResolvedValueOnce({
+      outcome: "failed",
+      runId: null,
+      error: "transient timeout",
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
+    });
+
+    await expect(
+      handlers["memory.dream"](
+        { spaceId: "space-1", scope: "bot", botId: "bot-1", triggerReason: "nightly" },
+        { onRunStarted: vi.fn() },
+        { number: 1, max: 3 },
+      ),
+    ).rejects.toThrow("transient timeout");
+    expect(vi.mocked(runMemoryDreaming).mock.lastCall?.[1]).toMatchObject({
+      deferFailureRecord: true,
+    });
+
+    vi.mocked(runMemoryDreaming).mockResolvedValueOnce({
+      outcome: "failed",
+      runId: "dream-fail-final",
+      error: "persistent failure",
+      usage: { inputTokens: 0, outputTokens: 0, cacheReadTokens: 0 },
+    });
+    await expect(
+      handlers["memory.dream"](
+        { spaceId: "space-1", scope: "bot", botId: "bot-1", triggerReason: "nightly" },
+        { onRunStarted: vi.fn() },
+        { number: 3, max: 3 },
+      ),
+    ).resolves.toBeUndefined();
+    expect(vi.mocked(runMemoryDreaming).mock.lastCall?.[1]).toMatchObject({
+      deferFailureRecord: false,
+    });
   });
 });

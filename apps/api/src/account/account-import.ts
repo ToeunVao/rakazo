@@ -6,7 +6,7 @@ import { chmod, mkdir, mkdtemp, open, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { createInterface } from "node:readline";
-import type { AdapterContext } from "@rakazo/adapter-kit";
+import type { AdapterContext, RealtimeFanout } from "@rakazo/adapter-kit";
 import {
   carriedBotModelPin,
   carriedRoutineModelPin,
@@ -37,6 +37,7 @@ import {
   InvalidSpaceNameError,
   Prisma,
   parseComputerMode,
+  publishRosterChange,
   runAsSystem,
   runAsTenant,
   SpaceLimitError,
@@ -329,6 +330,9 @@ class SpaceImport {
   readonly seenPageVersions = new Set<string>();
   readonly artifacts = new Map<string, PendingArtifact>();
   readonly parentLinks: Array<{ botId: string; parentBotId: string }> = [];
+  readonly privateBots: string[] = [];
+  /** The exporter's private chats and memory with a bot someone else made, which stay behind. */
+  readonly leftOut = new Set<string>();
   readonly homes = new Map<string, string>();
   readonly receivedArtifacts = new Set<string>();
   readonly receivedHomeFiles = new Set<string>();
@@ -580,6 +584,12 @@ class AccountImporter implements ArchiveSink {
         if (parentBotId)
           await prisma.bot.update({ where: { id: link.botId }, data: { parentBotId } });
       }
+      // Last, once the history from its shared days is written: a private bot hides that chat.
+      if (space.privateBots.length)
+        await prisma.bot.updateMany({
+          where: { id: { in: space.privateBots } },
+          data: { conversationMode: "private" },
+        });
       if (space.boardId)
         await prisma.board.update({
           where: { id: space.boardId },
@@ -658,6 +668,28 @@ class AccountImporter implements ArchiveSink {
           space.threadSeqs.set(thread.id, -1);
           return;
         }
+        if (record.memberBotId) {
+          if (space.ids.has(record.id) || space.leftOut.has(record.id)) throw unreadable();
+          const memberBotId = space.bots.get(record.memberBotId)?.id;
+          if (!memberBotId) {
+            space.leftOut.add(record.id);
+            return;
+          }
+          const thread = await prisma.thread.create({
+            data: {
+              spaceId,
+              userId,
+              memberBotId,
+              memberUserId: userId,
+              historyCompactedUpToSeq: record.historyCompactedUpToSeq,
+              historyCompactionSummary: record.historyCompactionSummary,
+              createdAt: new Date(record.createdAt),
+            },
+          });
+          space.ids.set(record.id, thread.id);
+          space.threadSeqs.set(thread.id, -1);
+          return;
+        }
         const threadId = record.botId
           ? space.bots.get(record.botId)?.threadId
           : record.groupId
@@ -678,6 +710,7 @@ class AccountImporter implements ArchiveSink {
         return;
       }
       case "message": {
+        if (space.leftOut.has(record.threadId)) return;
         newId();
         // Blocks may name records later in the file (artifacts), so messages wait for every id.
         space.messages ??= createWriteStream(space.messagesPath);
@@ -777,6 +810,42 @@ class AccountImporter implements ArchiveSink {
         });
         return;
       }
+      case "member_memory_document": {
+        const botId = space.bots.get(record.botId)?.id;
+        if (!botId) {
+          if (space.ids.has(record.id) || space.leftOut.has(record.id)) throw unreadable();
+          space.leftOut.add(record.id);
+          return;
+        }
+        await prisma.memberMemoryDocument.create({
+          data: {
+            id: newId(),
+            spaceId,
+            botId,
+            memberUserId: userId,
+            path: record.path,
+            content: record.content,
+            revision: record.revision,
+            createdAt: new Date(record.createdAt),
+            updatedAt: new Date(record.updatedAt),
+          },
+        });
+        return;
+      }
+      case "member_memory_revision": {
+        if (space.leftOut.has(record.documentId)) return;
+        await prisma.memberMemoryRevision.create({
+          data: {
+            id: newId(),
+            documentId: space.mapped(record.documentId),
+            revision: record.revision,
+            content: record.content,
+            sourceThreadId: space.optional(record.sourceThreadId),
+            createdAt: new Date(record.createdAt),
+          },
+        });
+        return;
+      }
       case "routine": {
         const botId = space.mapped(record.botId);
         await prisma.routine.create({
@@ -796,6 +865,16 @@ class AccountImporter implements ArchiveSink {
             // What a watch read is not the owner's words, so it never runs as a turn in the chat.
             inChat: record.inChat && !record.watch,
             messageProvider: record.messageProvider,
+            // The chat trigger and the watch are the only events an import carries, so only their
+            // conditions come.
+            eventFilters: {
+              ...(record.messageProvider && record.eventFilters.chat
+                ? { chat: record.eventFilters.chat }
+                : {}),
+              ...(record.watch && record.eventFilters.watch
+                ? { watch: record.eventFilters.watch }
+                : {}),
+            },
             ...carriedRoutineModelPin(record),
             watch: jsonValue(record.watch),
             endsAt: record.endsAt ? new Date(record.endsAt) : null,
@@ -869,6 +948,7 @@ class AccountImporter implements ArchiveSink {
             createdAt: new Date(record.createdAt),
             updatedAt: new Date(record.updatedAt),
             completedAt: date(record.completedAt),
+            archivedAt: date(record.archivedAt ?? null),
           },
         });
         return;
@@ -922,6 +1002,7 @@ class AccountImporter implements ArchiveSink {
             teamChatRules: record.teamChatRules,
             crossSpaceCommunication: record.crossSpaceCommunication,
             dailyCheckIns: record.dailyCheckIns,
+            memoryReview: record.memoryReview,
             replyMode: record.replyMode,
             createdAt: new Date(record.createdAt),
           },
@@ -945,6 +1026,7 @@ class AccountImporter implements ArchiveSink {
     });
     if (record.parentBotId)
       space.parentLinks.push({ botId: bot.id, parentBotId: record.parentBotId });
+    if (record.conversationMode === "private") space.privateBots.push(bot.id);
   }
 
   private async writeMessages(space: SpaceImport) {
@@ -983,6 +1065,16 @@ class AccountImporter implements ArchiveSink {
         botId: space.optional(record.botId),
         replyToMessageId: space.optional(record.replyToMessageId),
         replyQuote: record.replyQuote,
+        pinnedAt: record.pinnedAt ? new Date(record.pinnedAt) : undefined,
+        // A quote whose message did not come across keeps its id, as after that message was deleted.
+        ...(record.replyQuotes
+          ? {
+              replyQuotes: record.replyQuotes.map((quote) => ({
+                ...quote,
+                messageId: space.optional(quote.messageId) ?? quote.messageId,
+              })),
+            }
+          : {}),
         createdAt: new Date(record.createdAt),
       });
       if (batch.length >= MESSAGE_BATCH_SIZE) await flush();
@@ -1162,7 +1254,7 @@ async function* boundedBody(body: ReadableStream<Uint8Array>, maxBytes: number) 
 
 export function mountAccountImportRoute(
   app: Hono,
-  deps: AccountImportDeps,
+  deps: AccountImportDeps & { realtime: RealtimeFanout },
   authenticate: (request: Request) => Promise<Actor | null>,
 ) {
   app.post("/api/account/import", async (c) => {
@@ -1184,13 +1276,15 @@ export function mountAccountImportRoute(
       return c.json({ error: tooLarge().message }, 413);
     }
     try {
-      return c.json(
-        await importAccount(
-          deps,
-          actor,
-          boundedBody(request.body, ACCOUNT_IMPORT_LIMITS.bodyBytes),
-        ),
+      const result = await importAccount(
+        deps,
+        actor,
+        boundedBody(request.body, ACCOUNT_IMPORT_LIMITS.bodyBytes),
       );
+      if (result.spaces.length) {
+        void publishRosterChange(deps.realtime, { userIds: [actor.userId] });
+      }
+      return c.json(result);
     } catch (error) {
       if (error instanceof AccountImportError)
         return c.json({ error: error.message }, error.status);

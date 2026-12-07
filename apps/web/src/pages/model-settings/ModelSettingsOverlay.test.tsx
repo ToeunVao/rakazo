@@ -3,6 +3,7 @@
 import { i18n } from "@lingui/core";
 import { deferred, flush } from "@rakazo/core/test-async";
 import type * as UiWeb from "@rakazo/ui-web";
+import { toast } from "@rakazo/ui-web";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import type { ComponentProps, ReactNode } from "react";
 import { act } from "react";
@@ -77,6 +78,7 @@ vi.mock("@rakazo/ui-web", async (importOriginal) => {
   const Pass = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     ...actual,
+    toast: Object.assign(actual.toast, { error: vi.fn() }),
     AlertDialog: ({ open, children }: { open?: boolean; children?: ReactNode }) =>
       open ? <div>{children}</div> : null,
     AlertDialogAction: ({
@@ -245,7 +247,7 @@ async function confirmDisconnect(container: HTMLElement) {
   await click(answer());
 }
 
-function section(role: "main" | "approval" | "computer") {
+function section(role: "main" | "approval" | "computer" | "memory") {
   const found = document.querySelector(`[data-testid="model-role-${role}"]`);
   if (!found) throw new Error(`Missing ${role} model list`);
   return found;
@@ -557,9 +559,8 @@ it("resets a customized model to its defaults", async () => {
         ),
       );
     await reset();
-    expect(view.container.querySelector('[role="alert"]')).not.toBeNull();
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith("offline");
     await reset();
-    expect(view.container.querySelector('[role="alert"]')).toBeNull();
     expect(models.saveModelSettings).toHaveBeenCalledWith({
       credentialId: "cred-deepseek",
       modelId: "deepseek-chat",
@@ -648,6 +649,7 @@ it("shows just the connection action when no model is available", async () => {
     );
     expect(view.container.querySelector('[data-testid="model-role-approval"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-role-computer"]')).toBeNull();
+    expect(view.container.querySelector('[data-testid="model-role-memory"]')).toBeNull();
     expect(view.container.querySelector('[data-testid="model-providers"]')).toBeNull();
   } finally {
     await view.unmount();
@@ -711,6 +713,29 @@ it("keeps the computer-use model out of sight while the main model can see", asy
     expect(
       section("computer").querySelector('[data-testid="model-role-default"]')?.textContent,
     ).toBe("Same as main model");
+  } finally {
+    await view.unmount();
+  }
+});
+
+it("keeps the memory model behind the main menu until opened or configured", async () => {
+  models.credentials.mockResolvedValue([deepseekCredential]);
+  const view = await renderSettings();
+  try {
+    expect(view.container.querySelector('[data-testid="model-role-memory"]')).toBeNull();
+    await click(
+      section("main").querySelector(
+        '[data-testid="model-role-row-1"] button[aria-label$=" options"]',
+      ),
+    );
+    await click(
+      [...document.querySelectorAll('[role="menuitem"]')].find(
+        (entry) => entry.textContent === "Memory model…",
+      ),
+    );
+    expect(section("memory").querySelector('[data-testid="model-role-default"]')?.textContent).toBe(
+      "Same as main model",
+    );
   } finally {
     await view.unmount();
   }
@@ -1935,7 +1960,7 @@ it("says why a rename failed and offers Save again", async () => {
       input.form?.requestSubmit();
     });
     await vi.waitFor(() =>
-      expect(input.form?.textContent).toContain("Could not rename connection"),
+      expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not rename connection"),
     );
     const save = input.form?.querySelector<HTMLButtonElement>('button[type="submit"]');
     expect(save?.disabled).toBe(false);
@@ -2086,15 +2111,16 @@ it("shows localized errorText guidance instead of raw error.message when saving 
 
   const view = await renderSettings();
   try {
-    const imageSection = view.container.querySelector('[data-testid="model-role-image"]');
-    expect(imageSection).not.toBeNull();
-    await click(imageSection!.querySelector('button[aria-label="Change Image model"]'));
+    const imageSection = await vi.waitFor(() => {
+      const section = view.container.querySelector('[data-testid="model-role-image"]');
+      expect(section).not.toBeNull();
+      return section!;
+    });
+    await click(imageSection.querySelector('button[aria-label="Change Image model"]'));
     await choose("Image Two");
     await act(flush);
 
-    const alert = imageSection!.querySelector('[role="alert"]');
-    expect(alert?.textContent).toBe("Could not reach the server");
-    expect(alert?.textContent).not.toContain("Failed to fetch");
+    expect(vi.mocked(toast.error)).toHaveBeenCalledWith("Could not reach the server");
   } finally {
     await view.unmount();
   }

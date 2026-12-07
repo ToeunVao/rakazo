@@ -67,6 +67,7 @@ const botRecord = (id: string): Extract<AccountExportRecord, { type: "bot" }> =>
   teamChatRules: "",
   crossSpaceCommunication: false,
   dailyCheckIns: false,
+  memoryReview: false,
   fleetManagement: true,
   replyMode: "chat",
   createdAt,
@@ -150,12 +151,20 @@ function stores(): AccountExportStores & { contexts: unknown[] } {
 }
 
 describe("account export archive", () => {
-  it("preserves the check-in opt-out and defaults older archives to on", () => {
+  it("preserves the check-in and memory review opt-outs and defaults older archives to on", () => {
     expect(AccountExportRecordSchema.parse(botRecord("bot-1"))).toMatchObject({
       dailyCheckIns: false,
+      memoryReview: false,
     });
-    const { dailyCheckIns: _dailyCheckIns, ...olderRecord } = botRecord("bot-1");
-    expect(AccountExportRecordSchema.parse(olderRecord)).toMatchObject({ dailyCheckIns: true });
+    const {
+      dailyCheckIns: _dailyCheckIns,
+      memoryReview: _memoryReview,
+      ...olderRecord
+    } = botRecord("bot-1");
+    expect(AccountExportRecordSchema.parse(olderRecord)).toMatchObject({
+      dailyCheckIns: true,
+      memoryReview: true,
+    });
   });
 
   it("streams manifest, then each space's records, artifacts and homes", async () => {
@@ -435,15 +444,48 @@ describe("account export archive", () => {
 describe("GET /api/account/export", () => {
   it("refuses a token that does not name a user", async () => {
     const app = new Hono();
-    const consumeAccountExportToken = vi.fn(async () => null);
+    const readAccountExportToken = vi.fn(async () => null);
+    const spendAccountExportToken = vi.fn(async () => null);
     mountAccountExportRoute(app, {
       ...stores(),
       prisma: {} as never,
-      auth: { consumeAccountExportToken },
+      auth: { readAccountExportToken, spendAccountExportToken },
     });
     const response = await app.request("/api/account/export?token=used");
     expect(response.status).toBe(410);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(consumeAccountExportToken).toHaveBeenCalledWith("used");
+    expect(readAccountExportToken).toHaveBeenCalledWith("used");
+    expect(spendAccountExportToken).not.toHaveBeenCalled();
+  });
+
+  it("leaves the link unspent when the archive cannot be built", async () => {
+    const app = new Hono();
+    const spendAccountExportToken = vi.fn(async () => "user-1");
+    mountAccountExportRoute(app, {
+      ...stores(),
+      // The account is active, so the failure happens while the export source is read.
+      prisma: {
+        user: {
+          findUnique: async () => ({ deactivatedAt: null }),
+          findUniqueOrThrow: async () => ({
+            name: "Ada",
+            email: "ada@example.test",
+            timezone: "UTC",
+          }),
+        },
+        spaceMember: {
+          findMany: async () => {
+            throw new Error("export read failed");
+          },
+        },
+      } as never,
+      auth: {
+        readAccountExportToken: async () => "user-1",
+        spendAccountExportToken,
+      },
+    });
+    const response = await app.request("/api/account/export?token=abc");
+    expect(response.status).toBe(500);
+    expect(spendAccountExportToken).not.toHaveBeenCalled();
   });
 });

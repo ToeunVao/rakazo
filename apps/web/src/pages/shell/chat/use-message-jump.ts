@@ -1,5 +1,12 @@
 import type { Bot, ComputerStatus, Routine } from "@rakazo/contracts";
-import { foldPeerReplies, jumpTargetId, searchHitThreadTarget } from "@rakazo/core";
+import {
+  foldPeerReplies,
+  jumpTargetId,
+  leaveJumpedWindow,
+  openJumpedWindow,
+  reconcileThreadViewRefresh,
+  searchHitThreadTarget,
+} from "@rakazo/core";
 import { fetchFresh } from "@rakazo/core/query";
 import type { Dispatch, RefObject, SetStateAction } from "react";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -52,18 +59,18 @@ export function useMessageJump({
   resetRoutineTarget: () => void;
 }) {
   const {
+    view,
+    viewRef,
     snapshot,
-    commitSnapshot,
+    commitView,
     routines,
     setRoutines,
     routinesBotId,
     setRoutinesBotId,
-    expandedHistoryThread,
     historyEpoch,
+    jumpGeneration,
     messageScroll,
-    pinnedAroundRef,
   } = thread;
-  const jumpGeneration = useRef(0);
   const [scrollRequest, setScrollRequest] = useState<{
     messageId: string;
     nonce: number;
@@ -120,22 +127,12 @@ export function useMessageJump({
     const targetInPage =
       pageTranscript.markerOf.has(messageId) ||
       pageTranscript.messages.some((message) => message.id === messageId);
-    expandedHistoryThread.current = targetInPage ? page.threadId : null;
-    pinnedAroundRef.current = targetInPage
-      ? {
-          ...threadTarget,
-          messageId,
-          threadId: page.threadId,
-          messages: page.messages,
-          olderCursor: page.olderCursor,
-        }
-      : null;
+    const baseView = reconcileThreadViewRefresh(viewRef.current, snap, true);
+    const nextView = targetInPage
+      ? openJumpedWindow(baseView, page, page.coveredThroughSeq)
+      : leaveJumpedWindow(baseView);
     if (targetInPage) initiallyScrolledThread.current = page.threadId;
-    commitSnapshot({
-      ...snap,
-      messages: targetInPage ? page.messages : snap.messages,
-      olderCursor: targetInPage ? page.olderCursor : snap.olderCursor,
-    });
+    commitView(nextView);
     if (threadTarget.botId) {
       commitComputer(snap.computer ?? null);
       // Don't block parent-scroll on routines metadata; a list failure must not abort the jump.
@@ -184,7 +181,7 @@ export function useMessageJump({
     const routineId = searchParams.get("routine");
     if (inGroup && groupId && messageId) {
       const target = { groupId, messageId };
-      // Keep expandedHistoryThread; only strip the jump URL so refresh does not remount.
+      // Keep the opened history view; only strip the jump URL so refresh does not remount.
       void jumpToMessage(target).finally(() => clearJumpParam(target));
       return;
     }
@@ -213,23 +210,29 @@ export function useMessageJump({
   }, [transcript]);
 
   useLayoutEffect(() => {
-    const pin = pinnedAroundRef.current;
     if (inGroup) {
       if (!groupId || !snapshot || snapshot.groupId !== groupId) return;
       if (initiallyScrolledThread.current === snapshot.threadId) return;
-      if (expandedHistoryThread.current === snapshot.threadId) return;
-      if (pin?.groupId === groupId) return;
+      if (view?.expandedHistory || view?.jumpedWindow) return;
     } else {
       if (!active || !snapshot || snapshot.botId !== active.id) return;
       if (initiallyScrolledThread.current === snapshot.threadId) return;
-      if (expandedHistoryThread.current === snapshot.threadId) return;
-      if (pin?.botId === active.id) return;
+      if (view?.expandedHistory || view?.jumpedWindow) return;
     }
     const element = messageScroll.current;
     if (!element) return;
     element.scrollTop = element.scrollHeight;
     initiallyScrolledThread.current = snapshot.threadId;
-  }, [active, groupId, inGroup, snapshot?.botId, snapshot?.groupId, snapshot?.threadId]);
+  }, [
+    active,
+    groupId,
+    inGroup,
+    snapshot?.botId,
+    snapshot?.groupId,
+    snapshot?.threadId,
+    view?.expandedHistory,
+    view?.jumpedWindow,
+  ]);
 
   const jumpToMessageRef = useRef(jumpToMessage);
   jumpToMessageRef.current = jumpToMessage;

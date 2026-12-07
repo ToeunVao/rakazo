@@ -79,6 +79,25 @@ afterEach(() => {
 });
 
 describe("run error recovery", () => {
+  it("retries the failed reply from its details sheet", () => {
+    const onPress = vi.fn();
+    const node = mount(
+      createElement(RunErrorSheet, {
+        details: "Unhandled stop reason: MALFORMED_RESPONSE",
+        onClose: vi.fn(),
+        action: { label: "Change model", onPress: vi.fn() },
+        retry: { onPress, busy: false },
+      }),
+    );
+    expect(node.textContent).toContain("Change model");
+    act(() => {
+      [...node.querySelectorAll("button")]
+        .find((button) => button.textContent === "Try again")
+        ?.click();
+    });
+    expect(onPress).toHaveBeenCalledOnce();
+  });
+
   it("removes the upcoming date while the same saved error remains open", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-10-20T23:59:59Z"));
@@ -164,6 +183,24 @@ describe("run error recovery", () => {
 });
 
 describe("inline error card", () => {
+  it("offers a retry with the fix under it when a reply can run again", () => {
+    const pressed: string[] = [];
+    const node = mount(
+      createElement(ThreadErrorNotice, {
+        error: null,
+        summary: "The model returned an unusable response. Try again.",
+        action: { label: "Change model", onPress: () => pressed.push("fix") },
+        retry: { onPress: () => pressed.push("retry"), busy: false },
+      }),
+    );
+    const buttons = [...node.querySelectorAll("button")];
+    expect(buttons.map((button) => button.textContent)).toEqual(["Try again", "Change model"]);
+    act(() => {
+      for (const button of buttons) button.click();
+    });
+    expect(pressed).toEqual(["retry", "fix"]);
+  });
+
   it.each([
     ["403: OpenRouter weekly key limit exceeded", "Add model"],
     ["401: Unauthorized", "Replace key"],
@@ -221,8 +258,8 @@ it.each([false, true])("keeps history fetch errors visible (provider failure: %s
   const runError = failedRun
     ? { summary: "OpenRouter key hit its weekly limit.", recovery: "connection" as const }
     : null;
-  // A pinned page with newer messages still to load.
-  const visible = liveEndRunError(runError, 10);
+  // A jumped window with newer messages still to load.
+  const visible = liveEndRunError(runError, true);
   const node = mount(
     createElement(
       "div",
@@ -247,8 +284,8 @@ it.each([false, true])("keeps history fetch errors visible (provider failure: %s
 
 it("offers provider recovery once the chat reaches its live end", () => {
   const runError = { summary: "OpenRouter key hit its weekly limit.", recovery: "connection" };
-  expect(liveEndRunError(runError, null)).toBe(runError);
-  expect(liveEndRunError(null, null)).toBeNull();
+  expect(liveEndRunError(runError, false)).toBe(runError);
+  expect(liveEndRunError(null, false)).toBeNull();
 });
 
 it("says the last loaded messages stay on screen when a refresh fails", () => {

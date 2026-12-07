@@ -107,8 +107,10 @@ function fakeBot(id: string, name: string): Bot {
     teamChatRules: "",
     disabledBuiltinTools: [],
     webhookConfigured: false,
+    memoryReview: true,
     fleetManagement: false,
     replyMode: "chat",
+    conversationMode: "shared",
     spawnKey: null,
   };
 }

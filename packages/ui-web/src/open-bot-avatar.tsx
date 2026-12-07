@@ -9,6 +9,7 @@
  */
 import type { AvatarState, OpenBotAvatarConfig } from "@rakazo/contracts";
 import { renderAvatarSvg } from "open-bot-avatar";
+import type { AvatarMaterial } from "open-bot-avatar/dom";
 import { memo, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "./lib/utils.js";
 
@@ -55,23 +56,23 @@ export const OpenBotAvatarWeb = memo(function OpenBotAvatarWeb({
       try {
         const domMod = await import("open-bot-avatar/dom");
         if (cancelled) return;
-        let material: unknown;
+        let material: AvatarMaterial | undefined;
         if (config.material === "glass") {
           const glassMod = await import("open-bot-avatar/materials/glass");
-          material = glassMod.glassMaterial?.();
+          material = glassMod.glass;
         } else if (config.material === "fluffy") {
           const fluffyMod = await import("open-bot-avatar/materials/fluffy");
-          material = fluffyMod.fluffyMaterial?.();
+          material = fluffyMod.fluffy;
         }
         if (cancelled) return;
         host.innerHTML = "";
-        const handle = domMod.mountAvatar(host, config.definition, {
+        const handle = domMod.mountAvatar(host, {
+          definition: config.definition,
           color: config.color,
           eyeColor: config.eyeColor,
           depth: config.depth,
-          size,
           state,
-          ...(material ? { material: material as never } : {}),
+          ...(material ? { material } : {}),
         });
         destroy = () => handle.destroy();
         setMounted(true);

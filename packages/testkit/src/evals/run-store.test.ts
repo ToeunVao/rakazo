@@ -13,7 +13,7 @@ import {
   firstRequestFetch,
   runFingerprint,
 } from "./fingerprint.js";
-import { regradeTrial } from "./grading.js";
+import { judgeInputHash, regradeTrial } from "./grading.js";
 import type { EvalJudge } from "./judge.js";
 import type { JudgeSettings, RecordedJudge } from "./judge-identity.js";
 import { SpendBudget } from "./measurement.js";
@@ -152,6 +152,35 @@ describe("run fingerprint", () => {
     expect(upstream).toHaveBeenCalledTimes(4);
   });
 
+  it("gates Step 0 dream requests by XML payload while ignoring racing intro requests", async () => {
+    const upstream = vi.fn(async () => new Response("ok"));
+    const onFirst = vi.fn(() => false);
+    const dreamScenario: EvalCase = {
+      ...scenario,
+      steps: [{ dream: { scope: "bot", force: true } }, { clear: true }, { ask: "Follow-up?" }],
+    };
+    const gated = firstRequestFetch(upstream, "fixture-model", onFirst, dreamScenario);
+    await gated("http://model.test/v1", {
+      method: "POST",
+      body: JSON.stringify({
+        model: "fixture-model",
+        messages: [{ content: "Introduce yourself" }],
+      }),
+    });
+    expect(onFirst).not.toHaveBeenCalled();
+    await expect(
+      gated("http://model.test/v1", {
+        method: "POST",
+        body: JSON.stringify({
+          model: "fixture-model",
+          messages: [{ content: "<existing_bot_memories>\n</existing_bot_memories>" }],
+        }),
+      }),
+    ).rejects.toThrow("Stored trials replace this run");
+    expect(onFirst).toHaveBeenCalledTimes(1);
+    expect(upstream).toHaveBeenCalledTimes(1);
+  });
+
   it("charges the spend cap nothing for requests a stand-in run refuses", async () => {
     const server = await startModelEmulator({ steps: [] });
     // One reservation (4,096 output tokens at this rate) is most of the cap.
@@ -212,6 +241,7 @@ function trial(n: number, overrides: Partial<TrialResult> = {}): TrialResult {
       { id: "semantic-outcome", pass: true },
     ],
     judgment: { pass: true, reason: "Says 90 days" },
+    judgedOn: judgeInputHash(scenario, evidence("90 days"))!,
     evidence: evidence("90 days"),
     costUsd: 0.01,
     ...overrides,
@@ -403,6 +433,29 @@ describe("run store", () => {
     });
     // A judge is asked about meaning only once the checks hold.
     expect(judge).not.toHaveBeenCalled();
+  });
+
+  it("regrades a stored verdict when the case asks the judge something else", () => {
+    const s = store();
+    s.save(report([trial(1), trial(2, { judgedOn: undefined })]));
+    const planFor = (current: EvalCase) =>
+      s.plan({
+        scenario: current,
+        trials: 1,
+        strategy: "current",
+        fingerprint: "f1",
+        judge: judgeOf(),
+      });
+    expect(planFor(scenario)).toMatchObject({ kind: "reuse" });
+    const reworded: EvalCase = {
+      ...scenario,
+      judge: (e) => ({ rubric: "States 60 days", evidence: e.text }),
+    };
+    expect(planFor(reworded)).toMatchObject({ kind: "regrade" });
+    // A verdict stored before the judge's question was recorded is graded again too.
+    expect(
+      s.plan({ scenario, trials: 2, strategy: "current", fingerprint: "f1", judge: judgeOf() }),
+    ).toMatchObject({ kind: "regrade" });
   });
 
   it("keeps stored trial numbers when an earlier trial is not usable", () => {

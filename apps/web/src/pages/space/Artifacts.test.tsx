@@ -11,6 +11,7 @@ import { beforeEach, expect, it, vi } from "vitest";
 const api = vi.hoisted(() => ({
   listSpace: vi.fn(),
   remove: vi.fn(),
+  removeMany: vi.fn(),
   listVersions: vi.fn(),
   getById: vi.fn(),
   copy: vi.fn(),
@@ -38,6 +39,8 @@ vi.mock("@lingui/react/macro", () => {
   return {
     useLingui: () => ({ t, i18n: { locale: uiLocale.current } }),
     Trans: ({ children }: { children: ReactNode }) => children,
+    Plural: ({ value, other }: { value: number; other: string }) =>
+      other.replace("#", String(value)),
   };
 });
 vi.mock("@rakazo/chat-ui/web", () => ({
@@ -60,6 +63,26 @@ vi.mock("@rakazo/ui-web", () => {
     AlertDialogHeader: Container,
     AlertDialogTitle: Container,
     BotAvatar: () => <span />,
+    Checkbox: ({
+      checked,
+      indeterminate: _indeterminate,
+      onCheckedChange,
+      ...props
+    }: Omit<ComponentProps<"input">, "onChange"> & {
+      indeterminate?: boolean;
+      onCheckedChange: (checked: boolean) => void;
+    }) => (
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(event) => onCheckedChange(event.target.checked)}
+        {...props}
+      />
+    ),
+    cn: (...classes: unknown[]) => classes.filter(Boolean).join(" "),
+    Label: ({ children, htmlFor }: ComponentProps<"label">) => (
+      <label htmlFor={htmlFor}>{children}</label>
+    ),
     CopyTextFallback: () => null,
     Spinner: (props: ComponentProps<"svg">) => <svg role="status" {...props} />,
     Button: (props: ComponentProps<"button">) => <button {...props} />,
@@ -229,6 +252,28 @@ it("keeps loading later pages when search hides the current snapshot", async () 
       expect.objectContaining({ cursor: "artifact-1" }),
       expect.anything(),
     );
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("finds an accented name typed in the other normalization form", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockResolvedValue({
+    items: [artifact("José notes", "artifact-1")],
+    nextCursor: null,
+  });
+  const page = await renderArtifacts();
+  try {
+    const search = page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]');
+    await act(async () => {
+      search?.click();
+    });
+    await act(async () => {
+      typeSearch(page.container, "JOSÉ");
+    });
+    expect(page.container.textContent).toContain("José notes");
   } finally {
     await page.cleanup();
     vi.unstubAllGlobals();
@@ -500,6 +545,101 @@ it("says why an artifact was not deleted and offers the confirmation again", asy
   }
 });
 
+it("deletes only the selected artifacts the filters show, with one confirmation", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockReset().mockResolvedValue({
+    items: [
+      artifact("chart-1.png", "artifact-1"),
+      artifact("chart-2.png", "artifact-2"),
+      artifact("notes.md", "artifact-3"),
+    ],
+    nextCursor: null,
+  });
+  api.removeMany.mockReset().mockResolvedValue({ ok: true });
+  const page = await renderArtifacts();
+  const button = (label: string) =>
+    [...page.container.querySelectorAll("button")].find((node) =>
+      node.textContent?.startsWith(label),
+    );
+  try {
+    await act(async () => button("Select")!.click());
+    await act(async () =>
+      page.container
+        .querySelector<HTMLInputElement>('input[aria-label="Select notes.md"]')!
+        .click(),
+    );
+    await act(async () => {
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')!.click();
+    });
+    await act(async () => typeSearch(page.container, "no match"));
+    expect(button("Cancel")).toBeDefined();
+    await act(async () => typeSearch(page.container, "chart"));
+    expect(button("Delete (0)")?.disabled).toBe(true);
+    await act(async () =>
+      page.container
+        .querySelector<HTMLInputElement>("label:has(> input:not([aria-label])) input")!
+        .click(),
+    );
+    // The file the search hid stays selected.
+    await act(async () => typeSearch(page.container, ""));
+    expect(button("Delete (3)")).toBeDefined();
+    await act(async () => {
+      page.container.querySelector<HTMLButtonElement>('button[aria-label="Search"]')?.click();
+    });
+    await act(async () => typeSearch(page.container, "chart"));
+    await act(async () => button("Delete (2)")!.click());
+    const dialog = page.container.querySelector('[role="alertdialog"]');
+    expect(dialog?.textContent).toContain("Delete 2 artifacts?");
+    await act(async () => dialog!.querySelector("button")!.click());
+    await vi.waitFor(() => expect(page.container.querySelector('[role="alertdialog"]')).toBeNull());
+    expect(api.removeMany).toHaveBeenCalledTimes(1);
+    expect(api.removeMany).toHaveBeenCalledWith({ artifactIds: ["artifact-1", "artifact-2"] });
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("reads the list again when a bulk delete fails part way", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  api.listSpace.mockReset().mockResolvedValue({
+    items: [artifact("chart-1.png", "artifact-1"), artifact("chart-2.png", "artifact-2")],
+    nextCursor: null,
+  });
+  api.removeMany.mockReset().mockRejectedValue({ code: "INTERNAL_SERVER_ERROR" });
+  const page = await renderArtifacts();
+  const button = (label: string) =>
+    [...page.container.querySelectorAll("button")].find((node) =>
+      node.textContent?.startsWith(label),
+    );
+  try {
+    await act(async () => button("Select")!.click());
+    await act(async () =>
+      page.container
+        .querySelector<HTMLInputElement>('input[aria-label="Select chart-1.png"]')!
+        .click(),
+    );
+    await act(async () => button("Delete (1)")!.click());
+    api.listSpace.mockResolvedValue({
+      items: [artifact("chart-2.png", "artifact-2")],
+      nextCursor: null,
+    });
+    await act(async () =>
+      page.container.querySelector('[role="alertdialog"]')!.querySelector("button")!.click(),
+    );
+    await vi.waitFor(() =>
+      expect(page.container.querySelector('[role="alertdialog"] [role="alert"]')?.textContent).toBe(
+        "Could not delete these artifacts.",
+      ),
+    );
+    await vi.waitFor(() => expect(page.container.textContent).not.toContain("chart-1.png"));
+    expect(api.listSpace).toHaveBeenCalledTimes(2);
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each(["text/markdown", "text/plain"])(
   "copies raw %s in the preview pane and scopes select-all",
   async (mimeType) => {
@@ -541,3 +681,194 @@ it.each(["text/markdown", "text/plain"])(
     }
   },
 );
+
+it("closes an open artifact on Escape, restoring a maximized preview first", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const file = {
+    ...artifact("notes.md", "artifact-1"),
+    mimeType: "text/markdown",
+    contentBase64: btoa("# Notes"),
+  };
+  api.listSpace.mockResolvedValue({ items: [file], nextCursor: null });
+  api.listVersions.mockResolvedValue([file]);
+  api.getById.mockResolvedValue(file);
+  const page = await renderArtifacts("/app/artifacts/artifact-1");
+  try {
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull(),
+      ),
+    );
+    const maximize = page.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Maximize"]',
+    )!;
+    await act(async () => maximize.click());
+    expect(page.container.querySelector('button[aria-label="Show list"]')).not.toBeNull();
+
+    // Holding Escape down (repeat) is ignored.
+    const repeat = new KeyboardEvent("keydown", {
+      key: "Escape",
+      repeat: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => document.dispatchEvent(repeat));
+    expect(repeat.defaultPrevented).toBe(false);
+    expect(page.container.querySelector('button[aria-label="Show list"]')).not.toBeNull();
+
+    // First Escape restores from maximized without leaving the artifact.
+    const first = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => document.dispatchEvent(first));
+    expect(first.defaultPrevented).toBe(true);
+    expect(page.container.querySelector('button[aria-label="Maximize"]')).not.toBeNull();
+    expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+
+    // Second Escape leaves the open artifact and returns to the list.
+    const second = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    await act(async () => document.dispatchEvent(second));
+    expect(second.defaultPrevented).toBe(true);
+    expect(page.container.querySelector("[data-file-preview-body]")).toBeNull();
+    expect(page.container.textContent).toContain("notes.md");
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("keeps an open artifact when Escape belongs to search, IME composition, delete dialog or a popover", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const file = {
+    ...artifact("notes.md", "artifact-1"),
+    mimeType: "text/markdown",
+    contentBase64: btoa("# Notes"),
+  };
+  api.listSpace.mockResolvedValue({ items: [file], nextCursor: null });
+  api.listVersions.mockResolvedValue([file]);
+  api.getById.mockResolvedValue(file);
+  const page = await renderArtifacts("/app/artifacts/artifact-1");
+  try {
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull(),
+      ),
+    );
+
+    // Search box Escape closes only the search box.
+    const searchButton = page.container.querySelector<HTMLButtonElement>(
+      'button[aria-label="Search"]',
+    )!;
+    await act(async () => searchButton.click());
+    const searchInput = page.container.querySelector<HTMLInputElement>(
+      'input[aria-label="Search artifacts"]',
+    )!;
+    searchInput.focus();
+    await act(async () =>
+      searchInput.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(page.container.querySelector('input[aria-label="Search artifacts"]')).toBeNull();
+    expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+
+    // IME composing Escape is ignored.
+    for (const init of [{ isComposing: true }, { keyCode: 229 }]) {
+      await act(async () =>
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true, ...init }),
+        ),
+      );
+      expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+    }
+
+    // Already-handled Escape is ignored.
+    const handled = new KeyboardEvent("keydown", {
+      key: "Escape",
+      bubbles: true,
+      cancelable: true,
+    });
+    handled.preventDefault();
+    await act(async () => document.dispatchEvent(handled));
+    expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+
+    // Open popover keeps the artifact open on Escape.
+    const popover = document.createElement("div");
+    popover.setAttribute("data-slot", "popover-content");
+    document.body.append(popover);
+    try {
+      await act(async () =>
+        document.dispatchEvent(
+          new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+        ),
+      );
+      expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+    } finally {
+      popover.remove();
+    }
+
+    // Delete confirmation dialog keeps the artifact open on Escape.
+    await askToDelete(page);
+    await act(async () =>
+      document.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      ),
+    );
+    expect(page.container.querySelector("[data-file-preview-body]")).not.toBeNull();
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});
+
+it("closes an HTML artifact when Escape arrives from its focused sandboxed iframe", async () => {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  const file = {
+    ...artifact("report.html", "artifact-html"),
+    mimeType: "text/html",
+    contentBase64: btoa("<p>Report</p>"),
+  };
+  api.listSpace.mockResolvedValue({ items: [file], nextCursor: null });
+  api.listVersions.mockResolvedValue([file]);
+  api.getById.mockResolvedValue(file);
+  const page = await renderArtifacts("/app/artifacts/artifact-html");
+  try {
+    await act(async () =>
+      vi.waitFor(() =>
+        expect(page.container.querySelector('iframe[title="report.html"]')).not.toBeNull(),
+      ),
+    );
+    const iframe = page.container.querySelector<HTMLIFrameElement>('iframe[title="report.html"]')!;
+    // Unfocused iframe escape is ignored.
+    await act(async () =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: iframe.contentWindow,
+          data: { type: "rakazo-page:escape" },
+        }),
+      ),
+    );
+    expect(page.container.querySelector('iframe[title="report.html"]')).not.toBeNull();
+
+    // Focused iframe escape closes the open HTML artifact.
+    iframe.focus();
+    await act(async () =>
+      window.dispatchEvent(
+        new MessageEvent("message", {
+          source: iframe.contentWindow,
+          data: { type: "rakazo-page:escape" },
+        }),
+      ),
+    );
+    expect(page.container.querySelector('iframe[title="report.html"]')).toBeNull();
+  } finally {
+    await page.cleanup();
+    vi.unstubAllGlobals();
+  }
+});

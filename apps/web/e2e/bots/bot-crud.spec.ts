@@ -139,7 +139,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(studio).toBeVisible();
   await expect(studio.getByTestId("avatar-studio-bot-tab")).toBeVisible();
   await studio.getByRole("button", { name: "Color #FFAF38" }).click();
-  await studio.getByRole("button", { name: "Done", exact: true }).click();
+  await studio.getByRole("button", { name: "Close", exact: true }).click();
   await expect(studio).toBeHidden();
   await expect(botList.getByRole("button", { name: /^Researcher/ })).toBeVisible();
   await expect(page.getByPlaceholder("Message Researcher")).toBeVisible();
@@ -156,7 +156,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await settings.getByTestId("avatar-studio-trigger").click();
   await expect(studio).toBeVisible();
   await expect(studio.getByRole("button", { name: "Color #FFAF38" })).toHaveClass(/ring-2/);
-  await studio.getByRole("button", { name: "Done", exact: true }).click();
+  await studio.getByRole("button", { name: "Close", exact: true }).click();
   const modelRow = settings.getByRole("button", { name: /^Model/ });
   const openWork = settings.getByTestId("bot-scratchpad");
   const notifications = settings.getByRole("switch", { name: "Notifications", exact: true });
@@ -234,8 +234,7 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(bootOverlay).toBeHidden();
   await expect(sidePanel.getByText("Teach a task")).toHaveCount(0);
   await expect(sidePanel.getByTestId("teach-start-button")).toHaveCount(0);
-  await expect(sidePanel.getByRole("button", { name: "Recover computer" })).toHaveCount(0);
-  await expect(sidePanel.getByRole("button", { name: "Reset computer" })).toHaveCount(0);
+  await expect(sidePanel.getByRole("button", { name: "Restore last save" })).toHaveCount(0);
   await expect(sidePanel.getByRole("button", { name: "Take control" })).toHaveCount(0);
   await captureScreenshot(page, testInfo, "27b-computer-panel");
 
@@ -305,4 +304,40 @@ test("bot creation, editing, and deletion persist", async ({ page }, testInfo) =
   await expect(botList.getByRole("button", { name: /^Chief/ })).toBeVisible();
   await expect(page.getByPlaceholder("Message Chief")).toBeVisible();
   await captureScreenshot(page, testInfo, "31-deleted-bot-fallback");
+});
+
+test("the sidebar displays a saved photo from its avatar file", async ({ page }, testInfo) => {
+  await signup(page, `avatar-file-${Date.now()}@rakazo.test`, "password12", "Avatar File");
+  await completeOnboarding(page);
+  await page.goto("/app");
+  await page.waitForURL(/\/app\/[^/]+$/);
+  await openBotSettings(page);
+  await page.getByTestId("avatar-studio-trigger").click();
+  const studio = page.getByTestId("avatar-studio");
+  await studio.getByRole("tab", { name: "Upload", exact: true }).click();
+  await studio.locator('input[type="file"]').setInputFiles({
+    name: "portrait.png",
+    mimeType: "image/png",
+    buffer: Buffer.from(
+      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgmHMBAAIMAW2+9uddAAAAAElFTkSuQmCC",
+      "base64",
+    ),
+  });
+  const portrait = page.locator("aside").first().locator('img[src^="/api/v1/bot-avatars/"]');
+  await expect(portrait).toBeVisible();
+  await expect(portrait).toHaveJSProperty("naturalWidth", 256);
+  await studio.getByRole("button", { name: "Close", exact: true }).click();
+  await captureScreenshot(page, testInfo, "sidebar-avatar-file");
+
+  const avatarFile = "**/api/v1/bot-avatars/**";
+  await page.route(avatarFile, (route) => route.abort("failed"));
+  const failedImage = page.waitForEvent("requestfailed", (request) =>
+    request.url().includes("/api/v1/bot-avatars/"),
+  );
+  await page.reload();
+  await failedImage;
+  const chief = page.getByTestId("bots-sidebar").getByRole("button", { name: /^Chief/ });
+  await expect(chief.locator(".rakazo-organic-avatar, .rakazo-logo-avatar")).toBeVisible();
+  await expect(portrait).toHaveCount(0);
+  await captureScreenshot(page, testInfo, "sidebar-avatar-file-fallback");
 });

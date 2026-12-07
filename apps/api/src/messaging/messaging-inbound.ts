@@ -14,18 +14,22 @@ import type { MessagingDelivery, OutboundLane } from "@rakazo/adapters";
 import {
   filesNotReceivedReply,
   inboundArrivalTime,
+  isLinkedChat,
+  linkedChatThread,
   MESSAGING_DM_OUTBOUND_CAP,
   messagingAttachmentClientNonce,
   messagingMessageClientNonce,
   messagingWakeIdempotencyKey,
+  OwnerChatMovedError,
   ownerStopKey,
   sealSettleText,
   stoppedSince,
+  storedRoutinesStartedBy,
   wakeRun,
 } from "@rakazo/adapters";
 import type { MessageBlock } from "@rakazo/contracts";
 import { ATTACHMENT_MAX_COUNT, isAttachmentAudioMimeType } from "@rakazo/contracts";
-import type { MessagingCommand } from "@rakazo/core";
+import type { EventFieldValue, MessagingCommand, RoutineEvent } from "@rakazo/core";
 import {
   abortableDelay,
   displayName,
@@ -44,12 +48,16 @@ import type {
 } from "@rakazo/db";
 import {
   accountDeactivated,
+  accountPreferencesChangesScope,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
+  isSharedBotIdentity,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
   SendClaimLostError,
   SpaceDeletionInProgressError,
+  sharedBotMessagingIdentity,
+  spacePaused,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
@@ -58,7 +66,7 @@ import {
   finishThreadStop,
   STOPPED_BY_MESSAGE_NOTE,
 } from "../threads/thread-stop.js";
-import { deliverWebhookEvent } from "../webhooks/webhook-inbound.js";
+import { deliverWebhookEvent, inboundRoutineOwnerWhere } from "../webhooks/webhook-inbound.js";
 import type { InboundAttachmentStore } from "./inbound-attachments.js";
 import { storeInboundAttachments } from "./inbound-attachments.js";
 import { formatMessagingEventPrompt } from "./inbound-delivery.prompt.js";
@@ -82,7 +90,7 @@ import type { MessagingReceipts } from "./messaging-receipts.js";
 
 export interface MessagingInboundDeps {
   prisma: PrismaClient;
-  events: Pick<ThreadEvents, "sendUserMessage" | "notify">;
+  events: Pick<ThreadEvents, "sendUserMessage" | "notify" | "publishSpaceChange">;
   /**
    * The job queue, also asked whether a sender's backup jobs are still settling earlier messages,
    * and told when one settles so the jobs waiting for it are due.
@@ -375,8 +383,10 @@ async function prepareDirectEvent(
   const existing = await deps.prisma.messagingIdentity.findUnique({ where });
   if (existing && event.installationSpaceId && existing.spaceId !== event.installationSpaceId)
     return null;
-  // A deactivated person's chat apps act for nobody: no commands, messages or links.
+  // A deactivated person's chat apps act for nobody: no commands, messages or links. A paused
+  // Space drops what reaches it, so nothing waits to replay when it resumes.
   if (existing && (await accountDeactivated(deps.prisma, existing.userId))) return null;
+  if (existing && (await spacePaused(deps.prisma, existing.spaceId))) return null;
   if (existing) {
     const command = parseMessagingCommand(event.content);
     const releasesHeld = existing.outboundSinceInbound >= MESSAGING_DM_OUTBOUND_CAP;
@@ -396,6 +406,7 @@ async function prepareDirectEvent(
         outboundSinceInbound: 0,
         lastInboundAt: new Date(),
         dmThreadId: event.threadId,
+        displayName: senderName(event) ?? undefined,
         ...(releasesHeld ? { capReleaseHandle: event.handle } : {}),
       },
     });
@@ -429,7 +440,7 @@ async function prepareDirectEvent(
 
   let ids: ProvisionedMessagingIdentity;
   if (existing) {
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: existing.botId } });
+    const thread = await linkedChatThread(deps.prisma, existing);
     if (!thread) throw new Error(`messaging identity ${existing.id} has no thread`);
     ids = {
       provider: existing.provider,
@@ -445,7 +456,7 @@ async function prepareDirectEvent(
       provider: event.provider,
       address: event.from,
       dmThreadId: event.threadId,
-      displayName: event.fromLabel ? sanitizeMessagingLabel(event.fromLabel) : null,
+      displayName: senderName(event),
     });
   }
 
@@ -800,21 +811,37 @@ async function deliverDirectMessage(
   )
     return stored.unavailable;
   const body = [text, ...stored.unavailable].filter(Boolean).join("\n");
-  const sent = await deps.events.sendUserMessage({
-    spaceId: ids.spaceId,
-    threadId: ids.threadId,
-    botId: ids.botId,
-    userId: ids.userId,
-    // The address is verified as this person\'s, so the line is theirs.
-    authorUserId: ids.userId,
-    blocks: [
-      ...(body ? [{ kind: "text" as const, text: body }] : []),
-      ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
-    ],
-    prompt: promptTextForAttachments(body, stored.artifacts),
-    trigger: "messaging",
-    clientNonce: messagingMessageClientNonce(event.provider, event.handle),
-    ...(quiet ? { createRun: false } : {}),
+  const owner = { spaceId: ids.spaceId, userId: ids.userId, botId: ids.botId };
+  const send = (threadId: string) =>
+    deps.events.sendUserMessage({
+      spaceId: ids.spaceId,
+      threadId,
+      botId: ids.botId,
+      userId: ids.userId,
+      // The address is verified as this person\'s, so the line is theirs.
+      authorUserId: ids.userId,
+      blocks: [
+        ...(body ? [{ kind: "text" as const, text: body }] : []),
+        ...stored.artifacts.map((artifact) => messageBlockForArtifact(artifact)),
+      ],
+      prompt: promptTextForAttachments(body, stored.artifacts),
+      trigger: "messaging",
+      clientNonce: messagingMessageClientNonce(event.provider, event.handle),
+      ...(quiet ? { createRun: false } : {}),
+      claim: async (tx) => {
+        if (!(await isLinkedChat(tx, { ...owner, threadId }))) throw new OwnerChatMovedError();
+        return true;
+      },
+    });
+  // Recheck inside the send transaction: if the bot switched between shared and private chats
+  // after prepareDirectEvent resolved ids.threadId, never write into the stale chat.
+  const sent = await send(ids.threadId).catch(async (error: unknown) => {
+    if (!(error instanceof OwnerChatMovedError)) throw error;
+    // Artifacts were stored for the old chat's visibility; let retry/settlement handle media safely.
+    if (stored.artifacts.length > 0) throw error;
+    const moved = await linkedChatThread(deps.prisma, owner);
+    if (!moved || moved.id === ids.threadId) throw error;
+    return send(moved.id);
   });
   if (sent.runId) {
     const runId = sent.runId;
@@ -934,6 +961,22 @@ async function withVoiceTranscript(
   return normalized ? { ...artifact, transcript: normalized } : artifact;
 }
 
+/**
+ * A chat message as a routine's condition reads it, with the fields `ROUTINE_EVENT_FIELDS.chat`
+ * names: the sender by their id, never their display name, which anyone can take, and the channel
+ * when it has a name.
+ */
+function messageRoutineEvent(event: MessagingInboundMessage, said: string[]): RoutineEvent {
+  const fields: Record<string, EventFieldValue | EventFieldValue[]> = {
+    from: event.from,
+    ...(event.channelName ? { channel: event.channelName } : {}),
+  };
+  return {
+    text: [event.content, ...said].join("\n"),
+    field: (name) => (Object.hasOwn(fields, name) ? fields[name] : undefined),
+  };
+}
+
 /** Wake provider-neutral message routines through the same approval boundary as webhooks. */
 export async function wakeMessageRoutines(
   deps: Pick<MessagingInboundDeps, "prisma" | "events"> & {
@@ -954,12 +997,12 @@ export async function wakeMessageRoutines(
     externalMessageId?: string;
   },
 ): Promise<boolean> {
-  const routines = await deps.prisma.routine.findMany({
+  const candidates = await deps.prisma.routine.findMany({
     where: {
       botId: target.botId,
       spaceId: target.spaceId,
       // The wake runs as the identity's person, so only their own routines may ride on it.
-      userId: target.userId,
+      ...inboundRoutineOwnerWhere(target.userId, target.threadId),
       active: true,
       messageProvider: event.provider,
     },
@@ -970,9 +1013,15 @@ export async function wakeMessageRoutines(
       modelProvider: true,
       modelId: true,
       thinkingLevel: true,
+      eventFilters: true,
+      memberUserId: true,
     },
     orderBy: { updatedAt: "desc" },
   });
+  // A message no routine asks for gets the bot's normal reply, as when it has no routine. What
+  // was said in a voice message counts as its text.
+  const said = options?.artifacts?.map((artifact) => artifact.transcript ?? "") ?? [];
+  const routines = storedRoutinesStartedBy(candidates, "chat", messageRoutineEvent(event, said));
   if (routines.length === 0) return false;
 
   const prompt = formatMessagingEventPrompt(event.provider, {
@@ -1005,10 +1054,11 @@ export async function wakeMessageRoutines(
   const externalMessageId = options?.externalMessageId;
   try {
     await deliverWebhookEvent(
-      { events: deps.events, jobs: deps.jobs },
+      { events: deps.events, jobs: deps.jobs, prisma: deps.prisma },
       {
         bot: { id: target.botId, spaceId: target.spaceId, userId: target.userId },
         threadId: target.threadId,
+        memberUserId: target.userId,
       },
       {
         prompt,
@@ -1083,6 +1133,11 @@ export async function teamChatSenderCanWakeMessageRoutines(
   return Boolean(linkedIdentity);
 }
 
+/** The sender's cleaned display name, or null when the app reported none worth showing. */
+function senderName(event: MessagingInboundMessage): string | null {
+  return event.fromLabel ? sanitizeMessagingLabel(event.fromLabel) || null : null;
+}
+
 /**
  * Returns true when the message was exactly a link code that redeemed:
  * the address is now bound to the issuer's chosen bot and a confirmation
@@ -1102,6 +1157,7 @@ async function tryRedeemLinkCode(
       code,
       provider: event.provider,
       address: event.from,
+      displayName: senderName(event),
       dmThreadId: event.threadId,
       spaceId: event.installationSpaceId,
       installationId: event.installationId,
@@ -1121,7 +1177,15 @@ async function tryRedeemLinkCode(
     },
   );
   if (!redeemed) return false;
-  await deps.delivery.send([{ identityId: redeemed.identityId }]);
+  // A real code that could not link now: a link attempt still, never an ordinary message.
+  if (redeemed === "refused") return true;
+  await Promise.all([
+    deps.delivery.send([{ identityId: redeemed.identityId }]),
+    deps.events.publishSpaceChange?.(
+      accountPreferencesChangesScope(redeemed.userId),
+      "preferences",
+    ),
+  ]);
   return true;
 }
 
@@ -1135,10 +1199,8 @@ async function stopOwnerWork(
   identity: IdentityRow,
   event: MessagingInboundMessage,
 ): Promise<void> {
-  const thread = await deps.prisma.thread.findFirstOrThrow({
-    where: { botId: identity.botId },
-    select: { id: true },
-  });
+  const thread = await linkedChatThread(deps.prisma, identity);
+  if (!thread) throw new Error(`messaging identity ${identity.id} has no thread`);
   const key = ownerStopKey(identity.id, event.handle);
   const target = { kind: "bot", botId: identity.botId, threadId: thread.id } as const;
   const stop = await deps.prisma.$transaction(async (tx) => {
@@ -1279,9 +1341,7 @@ async function applyOwnerCommand(
 
   const connectedKey = `command:connected:${target.connection.id}`;
   const requesterIdentity = approved
-    ? await deps.prisma.messagingIdentity.findUnique({
-        where: { botId: target.connection.requesterBotId },
-      })
+    ? await sharedBotMessagingIdentity(deps.prisma, target.connection.requesterBotId)
     : null;
   const key = `command:${command}:${target.connection.id}`;
   const claimed = await deps.prisma.$transaction(async (tx) => {
@@ -1437,9 +1497,14 @@ async function handleChannelEvent(
       });
     }
     for (const address of participants) {
-      const identity = await tx.messagingIdentity.findUnique({
+      const linked = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: event.provider, address } },
       });
+      // A private bot joins no group, so its link counts as none until the bot is shared again;
+      // the roster after that attaches it and invites its owner.
+      const identity = linked && (await isSharedBotIdentity(tx, linked)) ? linked : null;
+      // A paused Space's member keeps their place untouched; a roster after resume updates it.
+      if (identity && (await spacePaused(tx, identity.spaceId))) continue;
       const member = await tx.messagingChannelMember.findUnique({
         where: { channelId_address: { channelId: channel.id, address } },
       });
@@ -1564,8 +1629,11 @@ async function handleChannelEvent(
       where: { id: member.identityId! },
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
-    const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
-    if (!thread) continue;
+    if (await spacePaused(deps.prisma, identity.spaceId)) continue;
+    // A group never reaches a private bot: its chats are each one member's own.
+    if (!(await isSharedBotIdentity(deps.prisma, identity))) continue;
+    const thread = await linkedChatThread(deps.prisma, identity);
+    if (!thread || thread.memberUserId) continue;
     const target = {
       spaceId: identity.spaceId,
       userId: identity.userId,
@@ -1587,11 +1655,14 @@ async function handleChannelEvent(
         prompt,
         trigger: "messaging",
         clientNonce: `messaging:${event.provider}:${event.handle}`,
+        // Read again under the bot's lock: a switch to private chats since then keeps it out.
+        claim: (tx) => isLinkedChat(tx, target),
       });
       if (sent.runId) {
         await wakeRun(deps.jobs, sent.runId);
       }
     } catch (error) {
+      if (error instanceof SendClaimLostError) continue;
       droppedWhileDeleting(error);
     }
   }
@@ -1629,7 +1700,7 @@ async function announceInvite(
   identity: IdentityRow,
 ): Promise<void> {
   const name = channel.name ?? "a group chat";
-  const thread = await deps.prisma.thread.findFirst({ where: { botId: identity.botId } });
+  const thread = await linkedChatThread(deps.prisma, identity);
   if (thread) {
     const note = await createThreadMessage(deps.prisma, {
       threadId: thread.id,

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import type { MessageBlock } from "@rakazo/contracts";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { botThreadPreviews } from "../bots/bot-previews.js";
 import type { Prisma, PrismaClient } from "../database/client.js";
 import { createDb } from "../database/client.js";
 import { runAsSystem } from "../database/row-security.js";
@@ -45,6 +46,32 @@ describePostgres("content encryption (PostgreSQL)", () => {
     clients.push(db);
     return db;
   }
+  it("previews an encrypted undelivered peer answer ahead of an older ordinary reply", () =>
+    runAsSystem("test fixture", async () => {
+      const task = await prisma.task.create({
+        data: { ...scope, prompt: "Check the date", status: "completed" },
+      });
+      const run = await prisma.run.create({
+        data: { ...scope, taskId: task.id, trigger: "bot_message", status: "completed" },
+      });
+      await createThreadMessage(prisma, {
+        threadId,
+        botId,
+        role: "bot",
+        blocks: [{ kind: "text", text: "Earlier reply" }],
+      });
+      await createThreadMessage(prisma, {
+        threadId,
+        botId,
+        runId: run.id,
+        role: "bot",
+        blocks: [{ kind: "text", text: "The date is Friday.", peerInline: true }],
+      });
+
+      const { previews } = await botThreadPreviews(prisma, [threadId]);
+      expect(previews.get(threadId)).toBe("The date is Friday.");
+    }));
+
   it("decrypts confirmed image intent after filtering only the plain image kind", () =>
     runAsSystem("test fixture", async () => {
       const image: MessageBlock = {
@@ -363,6 +390,63 @@ describePostgres("content encryption (PostgreSQL)", () => {
       await prisma.message.delete({ where: { id }, select: { id: true } });
     }));
 
+  it("seals a reply's quotes and keeps the reply findable by its comments", () =>
+    runAsSystem("test fixture", async () => {
+      const replyQuotes = [{ messageId: `enc-q-${suffix}`, quote: "WISTERIA", comment: "Gentian" }];
+      const message = await createThreadMessage(prisma, {
+        threadId,
+        role: "user",
+        blocks: [{ kind: "text", text: "Gentian" }],
+        replyQuote: "WISTERIA",
+        replyQuotes,
+      });
+      const {
+        rows: [stored],
+      } = await raw.query<{ quotes: string }>(
+        `SELECT "replyQuotes"::text AS quotes FROM messages WHERE id = $1`,
+        [message.id],
+      );
+      expect(stored!.quotes).not.toMatch(/WISTERIA|Gentian/);
+      const read = await prisma.message.findUniqueOrThrow({
+        where: { id: message.id },
+        select: { replyQuotes: true },
+      });
+      expect(read.replyQuotes).toEqual(replyQuotes);
+      const found = await searchHistory(prisma, scope, { query: "gentian" });
+      expect(found.messages.map((m) => m.messageId)).toEqual([message.id]);
+      await prisma.message.delete({ where: { id: message.id }, select: { id: true } });
+    }));
+
+  it("migrates a reply's quotes written with encryption off together with its blocks", () =>
+    runAsSystem("test fixture", async () => {
+      const id = `enc-quotes-plain-${suffix}`;
+      const replyQuotes = [{ messageId: `enc-q-${suffix}`, quote: "LARKSPUR passage" }];
+      await raw.query(
+        `INSERT INTO messages (id, "threadId", seq, role, blocks, "replyQuotes") VALUES ($1, $2, 9200, 'user', $3::jsonb, $4::jsonb)`,
+        [
+          id,
+          threadId,
+          JSON.stringify([{ kind: "text", text: "About the cormorants" }]),
+          JSON.stringify(replyQuotes),
+        ],
+      );
+      const stored = async () =>
+        (
+          await raw.query<{ quotes: string }>(
+            `SELECT "replyQuotes"::text AS quotes FROM messages WHERE id = $1`,
+            [id],
+          )
+        ).rows[0]!.quotes;
+      await migrateContent(prisma, { mode: "encrypt" });
+      expect(await stored()).not.toContain("LARKSPUR");
+      const found = await searchHistory(prisma, scope, { query: "cormorants" });
+      expect(found.messages.map((m) => m.messageId)).toEqual([id]);
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(JSON.parse(await stored())).toEqual(replyQuotes);
+      await migrateContent(prisma, { mode: "encrypt" });
+      await prisma.message.delete({ where: { id }, select: { id: true } });
+    }));
+
   it("encrypts the text that starts a run, reads older plaintext and migrates it both ways", () =>
     runAsSystem("test fixture", async () => {
       const stored = async (id: string) =>
@@ -491,6 +575,197 @@ describePostgres("content encryption (PostgreSQL)", () => {
       expect(
         (await prisma.thread.findUnique({ where: { id: threadId } }))?.historyCompactionSummary,
       ).toBe("They discussed the wombat budget");
+    }));
+
+  it("encrypts memory entries, ignores null endsWhen during status checks, and migrates plaintext both ways", () =>
+    runAsSystem("test fixture", async () => {
+      const stored = async (id: string) =>
+        (
+          await raw.query<{ content: string; topic: string; endsWhen: string | null }>(
+            `SELECT content, topic, "endsWhen" FROM memory_entries WHERE id = $1`,
+            [id],
+          )
+        ).rows[0]!;
+      const entry = await prisma.memoryEntry.create({
+        data: {
+          spaceId,
+          userId,
+          botId,
+          scope: "bot",
+          shortId: `b-enc-${suffix}`,
+          topic: "Allergies",
+          content: "Allergic to kiwi",
+          endsWhen: "Doctor clears kiwi",
+        },
+      });
+      expect(entry).toMatchObject({
+        topic: "Allergies",
+        content: "Allergic to kiwi",
+        endsWhen: "Doctor clears kiwi",
+      });
+      const sealed = await stored(entry.id);
+      expect(sealed.content).toMatch(/^rkz1:/);
+      expect(sealed.topic).toMatch(/^rkz1:/);
+      expect(sealed.endsWhen).toMatch(/^rkz1:/);
+      expect(JSON.stringify(sealed)).not.toMatch(/kiwi|Allergies|Doctor/);
+
+      const updated = await prisma.memoryEntry.update({
+        where: { id: entry.id },
+        data: { content: "Allergic to kiwi and mango" },
+      });
+      expect(updated.content).toBe("Allergic to kiwi and mango");
+      expect((await stored(entry.id)).content).not.toContain("mango");
+
+      const legacy = `enc-entry-plain-${suffix}`;
+      await raw.query(
+        `INSERT INTO memory_entries (id, "spaceId", "userId", "botId", scope, "shortId", topic, content, "updatedAt")
+         VALUES ($1, $2, $3, $4, 'bot', $5, 'General', 'Legacy plain entry', now())`,
+        [legacy, spaceId, userId, botId, `b-legacy-${suffix}`],
+      );
+      const plaintext = async () =>
+        (await contentEncryptionStatus(prisma)).tables.find((t) => t.table === "memory_entries")!
+          .plaintext;
+      expect(await plaintext()).toBeGreaterThan(0);
+      expect(await prisma.memoryEntry.findUnique({ where: { id: legacy } })).toMatchObject({
+        topic: "General",
+        content: "Legacy plain entry",
+        endsWhen: null,
+      });
+
+      await migrateContent(prisma, { mode: "encrypt" });
+      const migrated = await stored(legacy);
+      expect(migrated.content).toMatch(/^rkz1:/);
+      expect(migrated.topic).toMatch(/^rkz1:/);
+      expect(migrated.endsWhen).toBeNull();
+      expect(await plaintext()).toBe(0);
+      expect(await prisma.memoryEntry.findUnique({ where: { id: legacy } })).toMatchObject({
+        topic: "General",
+        content: "Legacy plain entry",
+        endsWhen: null,
+      });
+
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(await stored(legacy)).toEqual({
+        content: "Legacy plain entry",
+        topic: "General",
+        endsWhen: null,
+      });
+      expect(await stored(entry.id)).toEqual({
+        content: "Allergic to kiwi and mango",
+        topic: "Allergies",
+        endsWhen: "Doctor clears kiwi",
+      });
+
+      await migrateContent(prisma, { mode: "encrypt" });
+      await prisma.memoryEntry.deleteMany({ where: { id: { in: [entry.id, legacy] } } });
+    }));
+
+  it("encrypts memory dream run snapshots and shared signals for bot and user scopes, and migrates plaintext both ways", () =>
+    runAsSystem("test fixture", async () => {
+      const stored = async (id: string) =>
+        (
+          await raw.query<{ snapshot: string | null; sharedSignals: string | null }>(
+            `SELECT snapshot, "sharedSignals" FROM memory_dream_runs WHERE id = $1`,
+            [id],
+          )
+        ).rows[0]!;
+
+      const botRun = await prisma.memoryDreamRun.create({
+        data: {
+          spaceId,
+          userId,
+          botId,
+          scope: "bot",
+          status: "applied",
+          triggerReason: "nightly",
+          promptVersion: "dream-v0",
+          stats: { added: 1, signalsEmitted: 1 },
+          hasSharedSignals: true,
+          sharedSignals: JSON.stringify([{ targetShortId: "s1", evidence: "Moved to Lisbon" }]),
+          snapshot: JSON.stringify({ operations: [{ kind: "add", topic: "Travel" }] }),
+        },
+      });
+      expect(botRun.sharedSignals).toContain("Lisbon");
+      expect(botRun.snapshot).toContain("Travel");
+      const sealedBot = await stored(botRun.id);
+      expect(sealedBot.snapshot).toMatch(/^rkz1:/);
+      expect(sealedBot.sharedSignals).toMatch(/^rkz1:/);
+      expect(JSON.stringify(sealedBot)).not.toMatch(/Lisbon|Travel/);
+
+      const userRun = await prisma.memoryDreamRun.create({
+        data: {
+          spaceId,
+          userId,
+          botId: null,
+          scope: "user",
+          status: "applied",
+          triggerReason: "nightly",
+          promptVersion: "dream-v0",
+          stats: { signalsConsumed: 1 },
+          snapshot: JSON.stringify({ operations: [{ kind: "supersede", topic: "Relocation" }] }),
+        },
+      });
+      expect(userRun.snapshot).toContain("Relocation");
+      expect(userRun.sharedSignals).toBeNull();
+      const sealedUser = await stored(userRun.id);
+      expect(sealedUser.snapshot).toMatch(/^rkz1:/);
+      expect(sealedUser.sharedSignals).toBeNull();
+      expect(sealedUser.snapshot).not.toContain("Relocation");
+
+      const updated = await prisma.memoryDreamRun.update({
+        where: { id: botRun.id },
+        data: { snapshot: JSON.stringify({ operations: [{ kind: "add", topic: "Porto" }] }) },
+      });
+      expect(updated.snapshot).toContain("Porto");
+      expect((await stored(botRun.id)).snapshot).toMatch(/^rkz1:/);
+      expect((await stored(botRun.id)).snapshot).not.toContain("Porto");
+
+      const legacy = `enc-dream-plain-${suffix}`;
+      await raw.query(
+        `INSERT INTO memory_dream_runs (id, "spaceId", "userId", "botId", scope, status, "triggerReason", "promptVersion", stats, "hasSharedSignals", "sharedSignals", snapshot)
+         VALUES ($1, $2, $3, $4, 'bot', 'applied', 'nightly', 'dream-v0', '{}'::jsonb, true, $5, $6)`,
+        [
+          legacy,
+          spaceId,
+          userId,
+          botId,
+          '[{"targetShortId":"s2","evidence":"Plain signal"}]',
+          '{"operations":[{"kind":"add","topic":"Plain snapshot"}]}',
+        ],
+      );
+      const plaintext = async () =>
+        (await contentEncryptionStatus(prisma)).tables.find((t) => t.table === "memory_dream_runs")!
+          .plaintext;
+      expect(await plaintext()).toBeGreaterThan(0);
+      expect(await prisma.memoryDreamRun.findUnique({ where: { id: legacy } })).toMatchObject({
+        sharedSignals: '[{"targetShortId":"s2","evidence":"Plain signal"}]',
+        snapshot: '{"operations":[{"kind":"add","topic":"Plain snapshot"}]}',
+      });
+
+      await migrateContent(prisma, { mode: "encrypt" });
+      const migrated = await stored(legacy);
+      expect(migrated.snapshot).toMatch(/^rkz1:/);
+      expect(migrated.sharedSignals).toMatch(/^rkz1:/);
+      expect(await plaintext()).toBe(0);
+      expect(await prisma.memoryDreamRun.findUnique({ where: { id: legacy } })).toMatchObject({
+        sharedSignals: '[{"targetShortId":"s2","evidence":"Plain signal"}]',
+        snapshot: '{"operations":[{"kind":"add","topic":"Plain snapshot"}]}',
+      });
+
+      await migrateContent(prisma, { mode: "decrypt" });
+      expect(await stored(legacy)).toEqual({
+        snapshot: '{"operations":[{"kind":"add","topic":"Plain snapshot"}]}',
+        sharedSignals: '[{"targetShortId":"s2","evidence":"Plain signal"}]',
+      });
+      expect(await stored(userRun.id)).toEqual({
+        snapshot: JSON.stringify({ operations: [{ kind: "supersede", topic: "Relocation" }] }),
+        sharedSignals: null,
+      });
+
+      await migrateContent(prisma, { mode: "encrypt" });
+      await prisma.memoryDreamRun.deleteMany({
+        where: { id: { in: [botRun.id, userRun.id, legacy] } },
+      });
     }));
 
   it("creates a thread and its first message in one transaction", () =>

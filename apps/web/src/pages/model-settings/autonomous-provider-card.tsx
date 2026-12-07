@@ -1,5 +1,7 @@
 import { useLingui } from "@lingui/react/macro";
+import { SectionHeading } from "@rakazo/ui-web";
 import { useState } from "react";
+import { SettingsCard } from "../../components/settings/SettingsRows";
 
 export interface AutonomousProviderCardProps {
   providerName: string;
@@ -73,13 +75,10 @@ export function AutonomousProviderCard({
         : t`VPS offline`;
 
   return (
-    <section
-      aria-label={providerName}
-      className="rounded-xl border border-border bg-card p-5 space-y-4"
-    >
+    <SettingsCard aria-label={providerName} className="space-y-4">
       <div className="flex items-center justify-between gap-3">
         <div>
-          <h3 className="text-base font-semibold text-foreground">{providerName}</h3>
+          <SectionHeading title={providerName} />
           <p className="text-xs text-muted-foreground">
             {statusLabel} ({runtimeLabel}
             {cliVersion ? `, v${cliVersion}` : ""})
@@ -221,6 +220,6 @@ export function AutonomousProviderCard({
           {t`Save`}
         </button>
       </div>
-    </section>
+    </SettingsCard>
   );
 }

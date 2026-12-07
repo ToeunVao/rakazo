@@ -7,11 +7,14 @@ import {
   historyCompactJob,
   historyCompactJobKey,
   MACHINE_CLEANUP_MAX_ATTEMPTS,
+  MEMORY_DREAM_MAX_ATTEMPTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTACHMENTS,
   MESSAGING_INBOUND_SETTLE_MAX_ATTEMPTS,
   MESSAGING_SEND_MAX_ATTEMPTS,
   machineCleanupJob,
   machineCleanupJobKey,
+  memoryDreamJob,
+  memoryDreamJobKey,
   memoryPurgeHistoryJob,
   memoryRetainTurnJob,
   messagingInboundSettleJob,
@@ -37,8 +40,11 @@ function handlers(): BackgroundJobHandlers {
     "skill.teaching-expire": vi.fn(async () => undefined),
     "run.forget-secrets": vi.fn(async () => undefined),
     "approval.expire": vi.fn(async () => undefined),
+    "device.invocation-expire": vi.fn(async () => undefined),
     "call.expire": vi.fn(async () => undefined),
+    "phone_call.recover": vi.fn(async () => undefined),
     "history.compact": vi.fn(async () => undefined),
+    "memory.dream": vi.fn(async () => undefined),
     "memory.retain-turn": vi.fn(async () => undefined),
     "memory.purge-history": vi.fn(async () => undefined),
     "messaging.send": vi.fn(async () => undefined),
@@ -52,6 +58,7 @@ function handlers(): BackgroundJobHandlers {
     "connection.hosted-sign-in-cleanup": vi.fn(async () => undefined),
     "connection.organization-cleanup": vi.fn(async () => undefined),
     "computer.machine-cleanup": vi.fn(async () => undefined),
+    "computer.member-cleanup": vi.fn(async () => undefined),
     "team_chat.engage": vi.fn(async () => undefined),
     "team_chat.ambient": vi.fn(async () => undefined),
     "cloud_agent.poll": vi.fn(async () => undefined),
@@ -67,6 +74,19 @@ function handlers(): BackgroundJobHandlers {
 }
 
 describe("background job contracts", () => {
+  it("acknowledges a queued reminder retired by a newer release without sending it", async () => {
+    const target = handlers();
+    await expect(
+      dispatchBackgroundJob(target, "email.lifecycle", {
+        kind: "model-connection",
+        organizationId: "organization-1",
+        userId: "user-1",
+        message: { subject: "Test subject", text: "Test body" },
+      }),
+    ).resolves.toBeUndefined();
+    expect(target["email.lifecycle"]).not.toHaveBeenCalled();
+  });
+
   it("validates and dispatches captured memory cleanup with native retry limits", async () => {
     const payload = {
       spaceId: "space-1",
@@ -394,5 +414,52 @@ describe("historyCompactJob", () => {
 
   it("keys different threads differently", () => {
     expect(historyCompactJobKey("thread-1")).not.toBe(historyCompactJobKey("thread-2"));
+  });
+});
+
+describe("memoryDreamJob", () => {
+  it("keys bot and shared dream jobs by scope entity and validates payloads", async () => {
+    const botPayload = {
+      spaceId: "space-1",
+      scope: "bot" as const,
+      botId: "bot-1",
+      triggerReason: "nightly" as const,
+    };
+    const sharedPayload = {
+      spaceId: "space-1",
+      scope: "user" as const,
+      triggerReason: "emergency_capacity" as const,
+    };
+    expect(memoryDreamJob(botPayload)).toEqual({
+      name: "memory.dream",
+      payload: botPayload,
+      replaceKey: "memory.dream:bot:bot-1",
+      queueName: "memory.dream:bot:bot-1",
+      maxAttempts: MEMORY_DREAM_MAX_ATTEMPTS,
+    });
+    expect(memoryDreamJob(sharedPayload)).toEqual({
+      name: "memory.dream",
+      payload: sharedPayload,
+      replaceKey: "memory.dream:shared:space-1",
+      queueName: "memory.dream:shared:space-1",
+      maxAttempts: MEMORY_DREAM_MAX_ATTEMPTS,
+    });
+    expect(memoryDreamJobKey("space-1", "bot", "bot-1")).not.toBe(
+      memoryDreamJobKey("space-1", "user"),
+    );
+
+    const target = handlers();
+    await dispatchBackgroundJob(target, "memory.dream", botPayload);
+    expect(target["memory.dream"]).toHaveBeenCalledWith(botPayload);
+    expect(() =>
+      parseBackgroundJob("memory.dream", {
+        spaceId: "space-1",
+        scope: "bot",
+        triggerReason: "nightly",
+      }),
+    ).toThrow();
+    expect(() =>
+      memoryDreamJob({ spaceId: "space-1", scope: "bot", triggerReason: "manual" }),
+    ).toThrow();
   });
 });

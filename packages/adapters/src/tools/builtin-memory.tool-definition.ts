@@ -1,11 +1,34 @@
 import type { ConnectorTool } from "@rakazo/adapter-kit";
-import { HISTORY_QUERIES_MAX_BYTES, HISTORY_SEARCH_KINDS } from "@rakazo/contracts";
+import {
+  HISTORY_QUERIES_MAX_BYTES,
+  HISTORY_SEARCH_COMPACT_PAGE_SIZE,
+  HISTORY_SEARCH_KINDS,
+  HISTORY_SEARCH_MAX_RESULTS,
+} from "@rakazo/contracts";
+import { normalizeMemoryLine } from "@rakazo/memory";
+import { z } from "zod";
+
+export const SearchMemoryInputSchema = z.object({
+  query: z.string().trim().max(500).optional().describe("Keywords, codes, emails, or names."),
+  topic: z
+    .string()
+    .trim()
+    .max(120)
+    .transform((value) => normalizeMemoryLine(value))
+    .optional()
+    .describe("Topic from Cold memory for full-topic recall."),
+  scope: z
+    .enum(["bot", "shared", "all"])
+    .optional()
+    .describe('Search "bot", "shared", or "all" (default).'),
+  limit: z.number().int().min(1).max(50).optional(),
+});
 
 /** my_chats is offered only to runs historyMyChatsAllowed lets use it. */
 function searchHistoryTool(myChats: boolean): ConnectorTool {
   return {
     name: "search_history",
-    description: `Search literal keywords in earlier messages ${myChats ? "and their file names (default this_chat)" : "in this chat and their file names"}; every word of a query must match the same message.${myChats ? " To find an earlier conversation, fan out 2–4 keyword variants via queries with scope my_chats; narrow by date or botId when hinted. my_chats requires a direct human app run." : ""} Returns at most five matches, newest first, grouped by chat; matchedQueryIndexes are zero-based indexes into queries. Then read_history around the best hits using their threadId. When nextSearch is present, call search_history with those arguments to continue. Coverage applies only to the requested literal query and range; an empty narrower query does not exhaust an unfinished broader query. Use read_history to check surrounding messages and corrections. Read a listed attachment at its path and name it in your answer.`,
+    description: `Search literal keywords in earlier messages ${myChats ? "and their file names (default this_chat)" : "in this chat and their file names"}; every word of a query must match the same message.${myChats ? " To find an earlier conversation, fan out 2–4 keyword variants via queries with scope my_chats; narrow by date or botId when hinted. my_chats requires a direct human app run." : ""} Up to ${HISTORY_SEARCH_MAX_RESULTS} hits (${HISTORY_SEARCH_COMPACT_PAGE_SIZE} for kinds alone), newest first, grouped by chat. matchedQueryIndexes gives zero-based query indexes. Read around hits with read_history and their threadId. When nextSearch is present, call search_history with those arguments to continue. Coverage applies only to the requested literal query and range; an empty narrower query does not exhaust an unfinished broader query. Use read_history to check surrounding messages and corrections. Read a listed attachment at its path and name it in your answer.`,
     inputSchema: {
       type: "object",
       properties: {
@@ -55,7 +78,7 @@ function searchHistoryTool(myChats: boolean): ConnectorTool {
           minimum: 0,
           description: "Pagination cursor from search results.",
         },
-        limit: { type: "integer", minimum: 1, maximum: 5 },
+        limit: { type: "integer", minimum: 1, maximum: HISTORY_SEARCH_MAX_RESULTS },
       },
       oneOf: [
         { type: "object", properties: { query: { type: "string" } }, required: ["query"] },
@@ -78,6 +101,12 @@ export const searchHistoryThisChat = searchHistoryTool(false);
 
 /** History, email and memory tools. */
 export const memoryTools: ConnectorTool[] = [
+  {
+    name: "search_memory",
+    description:
+      "Search cold and archived durable memory when hot memory is not enough. Pass topic for full-topic recall, query for specific facts or codes, or both. Archived entries are tagged as ended history. Before updating or removing a cold-memory fact with remember, search it first to inspect its short id.",
+    inputSchema: z.toJSONSchema(SearchMemoryInputSchema, { io: "input" }),
+  },
   searchHistoryTool(true),
   {
     name: "claim_email_address",

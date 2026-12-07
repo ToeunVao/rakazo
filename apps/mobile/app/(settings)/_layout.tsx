@@ -73,7 +73,7 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen
-        name="security"
+        name="security/index"
         options={{
           ...glassHeaderOptions(t`Security`),
           contentStyle: { backgroundColor: native.groupedPage },
@@ -103,6 +103,7 @@ export default function SettingsLayout() {
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />
+      <Stack.Screen name="this-phone" options={glassHeaderOptions(t`This phone`)} />
       <Stack.Screen name="models" options={glassHeaderOptions(t`Models`)} />
       <Stack.Screen name="voice" options={glassHeaderOptions(t`Voice`)} />
       <Stack.Screen name="wallet" options={glassHeaderOptions(t`Wallet`)} />
@@ -207,6 +208,13 @@ export default function SettingsLayout() {
         name="mcp-server"
         options={{
           ...glassHeaderOptions(""),
+          contentStyle: { backgroundColor: native.groupedPage },
+        }}
+      />
+      <Stack.Screen
+        name="mcp-oauth-clients"
+        options={{
+          ...glassHeaderOptions(t`Saved OAuth clients`),
           contentStyle: { backgroundColor: native.groupedPage },
         }}
       />

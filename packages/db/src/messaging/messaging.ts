@@ -2,9 +2,11 @@ import { createHash, randomBytes, randomInt } from "node:crypto";
 import { displayName } from "@rakazo/core";
 import { bootstrapUserSpace } from "../account/bootstrap-user.js";
 import { createRepos } from "../bots/bot-repository.js";
+import { isPrivateBot } from "../bots/member-threads.js";
 import type { PrismaClient } from "../database/client.js";
 import { Prisma } from "../database/client.js";
 import { isUniqueViolation } from "../database/prisma-errors.js";
+import { spacePaused } from "../spaces/space-pause.js";
 import { DEFAULT_MESSAGING_BOT_INSTRUCTIONS } from "./messaging-bot.prompt.js";
 
 export interface MessagingIdentityRequest {
@@ -135,6 +137,7 @@ export async function provisionMessagingIdentity(
       data: {
         provider,
         address,
+        displayName: request.displayName ?? null,
         dmThreadId: request.dmThreadId ?? null,
         userId: user.id,
         spaceId,
@@ -173,6 +176,70 @@ function titleCase(value: string): string {
   return value ? value[0]!.toUpperCase() + value.slice(1) : value;
 }
 
+/**
+ * Bots a person may link a chat app to: their own, and the private bots of their Spaces, where the
+ * chat app reaches their own private chat.
+ */
+export function messagingLinkableBotsWhere(userId: string) {
+  return {
+    archivedAt: null,
+    space: { memberships: { some: { userId } } },
+    OR: [{ userId }, { conversationMode: "private" }],
+  } satisfies Prisma.BotWhereInput;
+}
+
+/**
+ * Whether a person may link a chat app to a bot now, holding the bot row FOR SHARE so a switch
+ * back to shared chats, which removes members' links, waits for this link or comes first.
+ */
+export async function lockLinkableBot(
+  tx: Prisma.TransactionClient,
+  input: { botId: string; spaceId: string; userId: string },
+): Promise<boolean> {
+  const [bot] = await tx.$queryRaw<Array<{ userId: string; conversationMode: string }>>`
+    SELECT "userId", "conversationMode" FROM bots
+    WHERE id = ${input.botId} AND "spaceId" = ${input.spaceId} AND "archivedAt" IS NULL
+    FOR SHARE`;
+  if (!bot) return false;
+  if (bot.userId === input.userId) return true;
+  if (!isPrivateBot(bot)) return false;
+  const member = await tx.spaceMember.findFirst({
+    where: { spaceId: input.spaceId, userId: input.userId },
+    select: { id: true },
+  });
+  return member !== null;
+}
+
+/**
+ * A shared bot's chat identity: its owner's, the one its shared chat reaches. A private bot has
+ * none: each member's identity reaches only their own private chat.
+ */
+export async function sharedBotMessagingIdentity(
+  prisma: Pick<PrismaClient, "bot" | "messagingIdentity">,
+  botId: string,
+) {
+  const bot = await prisma.bot.findUnique({
+    where: { id: botId },
+    select: { userId: true, conversationMode: true },
+  });
+  if (!bot || isPrivateBot(bot)) return null;
+  return prisma.messagingIdentity.findUnique({
+    where: { botId_userId: { botId, userId: bot.userId } },
+  });
+}
+
+/** Whether an identity is its bot's shared one, the only one group chats and other agents reach. */
+export async function isSharedBotIdentity(
+  prisma: Pick<PrismaClient, "bot">,
+  identity: { botId: string; userId: string },
+): Promise<boolean> {
+  const bot = await prisma.bot.findUnique({
+    where: { id: identity.botId },
+    select: { userId: true, conversationMode: true },
+  });
+  return Boolean(bot && bot.userId === identity.userId && !isPrivateBot(bot));
+}
+
 export const MESSAGING_LINK_CODE_TTL_MS = 10 * 60 * 1000;
 
 /** No ambiguous glyphs (0/O, 1/I/L, U/V) — the code is typed on a phone. */
@@ -188,7 +255,11 @@ export function formatMessagingLinkCode(code: string): string {
  * attempt; anything else is an ordinary message. Returns the canonical form.
  */
 export function normalizeMessagingLinkCode(text: string): string | null {
-  const normalized = text.toUpperCase().replace(/[\s-]/g, "");
+  // Telegram deep links deliver the code as "/start <code>".
+  const normalized = text
+    .replace(/^\/start(@\w+)?\s+/i, "")
+    .toUpperCase()
+    .replace(/[\s-]/g, "");
   return /^[A-Z0-9]{8}$/.test(normalized) ? normalized : null;
 }
 
@@ -241,21 +312,25 @@ export async function redeemMessagingLinkCode(
     code: string;
     provider: string;
     address: string;
+    displayName?: string | null;
     dmThreadId: string | null;
     spaceId?: string;
     installationId?: string;
   },
   confirm?: (tx: Prisma.TransactionClient, redeemed: RedeemedMessagingLink) => Promise<void>,
-): Promise<RedeemedMessagingLink | null> {
+): Promise<RedeemedMessagingLink | "refused" | null> {
   const row = await prisma.messagingLinkCode.findUnique({ where: { code: request.code } });
   if (
     !row ||
     row.expiresAt.getTime() < Date.now() ||
-    (request.spaceId && row.spaceId !== request.spaceId)
+    (request.spaceId && row.spaceId !== request.spaceId) ||
+    (await spacePaused(prisma, row.spaceId))
   )
     return null;
   try {
     return await prisma.$transaction(async (tx) => {
+      // The bot first, as a switch to shared chats takes it before members' codes and links.
+      if (!(await lockLinkableBot(tx, row))) return "refused";
       // Single-use: the delete is the claim; a concurrent redemption loses.
       const { count } = await tx.messagingLinkCode.deleteMany({ where: { id: row.id } });
       if (count === 0) return null;
@@ -274,6 +349,7 @@ export async function redeemMessagingLinkCode(
             spaceId: row.spaceId,
             dmThreadId: request.dmThreadId,
             installationId: request.installationId ?? null,
+            ...(request.displayName && { displayName: request.displayName }),
           },
         });
         identityId = existing.id;
@@ -282,6 +358,7 @@ export async function redeemMessagingLinkCode(
           data: {
             provider: request.provider,
             address: request.address,
+            displayName: request.displayName ?? null,
             dmThreadId: request.dmThreadId,
             installationId: request.installationId,
             userId: row.userId,
@@ -302,10 +379,10 @@ export async function redeemMessagingLinkCode(
       return redeemed;
     });
   } catch (error) {
-    // botId is unique (one chat app per bot) and (provider, address) can race
-    // a concurrent inbound; either way the code is spent and the sender can
-    // request a fresh one.
-    if (isUniqueViolation(error)) return null;
+    // A person links one chat app per bot, and (provider, address) can race a
+    // concurrent inbound. The code was real, so the message was a link attempt
+    // and never a signup; the sender can send it again or request a fresh one.
+    if (isUniqueViolation(error)) return "refused";
     throw error;
   }
 }

@@ -1,4 +1,3 @@
-import { execFileSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -9,18 +8,21 @@ import { loadRootEnv } from "@rakazo/core/node/load-root-env";
 import { z } from "zod";
 import type { EvalCase } from "../evals/cases.js";
 import {
+  advancesClock,
   EVAL_CASES,
   EVAL_INBOUND_EMAIL,
   HISTORY_EVAL_CASES,
   HISTORY_JUDGE_CALIBRATION,
   PRODUCT_JUDGE_CALIBRATION,
   PRODUCT_JUDGE_VERSION,
+  runsDreaming,
   wakesRoutines,
 } from "../evals/cases.js";
 import {
   caseFingerprint,
   caseKey,
   codeRevision,
+  dreamPromptDigest,
   firstRequestFetch,
   requestBodyFetch,
   runFingerprint,
@@ -78,6 +80,18 @@ import {
   MEMORY_JUDGE_CALIBRATION,
   MEMORY_JUDGE_VERSION,
 } from "../evals/suites/memory.js";
+import {
+  MEMORY_DREAMING_EVAL_CASES,
+  MEMORY_DREAMING_FIXTURE_VERSION,
+  MEMORY_DREAMING_JUDGE_CALIBRATION,
+  MEMORY_DREAMING_JUDGE_VERSION,
+} from "../evals/suites/memory-dreaming/index.js";
+import {
+  MEMORY_LONG_EVAL_CASES,
+  MEMORY_LONG_FIXTURE_VERSION,
+  MEMORY_LONG_JUDGE_CALIBRATION,
+  MEMORY_LONG_JUDGE_VERSION,
+} from "../evals/suites/memory-long/memory-long.js";
 import { PAGES_EVAL_CASES, PAGES_FIXTURE_VERSION } from "../evals/suites/pages.js";
 import {
   loadRecallCases,
@@ -86,6 +100,13 @@ import {
   RECALL_JUDGE_CALIBRATION,
   RECALL_JUDGE_VERSION,
 } from "../evals/suites/recall.js";
+import {
+  loadReplyStyleCases,
+  REPLY_STYLE_EVAL_CASES,
+  REPLY_STYLE_FIXTURE_VERSION,
+  REPLY_STYLE_JUDGE_CALIBRATION,
+  REPLY_STYLE_JUDGE_VERSION,
+} from "../evals/suites/reply-style.js";
 import {
   SILENCE_EVAL_CASES,
   SILENCE_FIXTURE_VERSION,
@@ -98,6 +119,12 @@ import {
   SUBAGENT_JUDGE_CALIBRATION,
   SUBAGENT_JUDGE_VERSION,
 } from "../evals/suites/subagents.js";
+import {
+  TEAM_LEARNING_EVAL_CASES,
+  TEAM_LEARNING_FIXTURE_VERSION,
+  TEAM_LEARNING_JUDGE_CALIBRATION,
+  TEAM_LEARNING_JUDGE_VERSION,
+} from "../evals/suites/team-learning.js";
 import {
   loadToolChoiceCases,
   TOOL_CHOICE_FIXTURE_VERSION,
@@ -117,6 +144,7 @@ import { diagnosticWireFetch } from "../evals/wire-observer.js";
 import { APPROVAL_OPTIONS, refuseApprovalOptions, runApprovalSuite } from "./approval-eval.js";
 import type { DisposablePostgres } from "./postgres.js";
 import { disposableDatabaseEnv, startPostgres } from "./postgres.js";
+import { runProcess } from "./process.js";
 
 async function main() {
   const { values } = parseArgs({
@@ -128,6 +156,7 @@ async function main() {
       "cache-capabilities": { type: "string" },
       "spend-cap-usd": { type: "string", default: "5" },
       live: { type: "boolean", default: false },
+      "dream-on-advance": { type: "boolean", default: false },
       "stop-on-failure": { type: "boolean", default: false },
       "wire-diagnostics": { type: "boolean", default: false },
       list: { type: "boolean", default: false },
@@ -176,8 +205,14 @@ async function main() {
       workingDiffHash: workingDiffHash(),
       readConnection,
     });
-  if (values["cases-file"] && values.suite !== "tool-choice" && values.suite !== "recall")
-    throw new Error("--cases-file adds tool-choice, recall or approval cases only");
+  const caseLoaders: Record<string, (file: string) => EvalCase[]> = {
+    "tool-choice": loadToolChoiceCases,
+    recall: loadRecallCases,
+    "reply-style": loadReplyStyleCases,
+  };
+  const loadCases = caseLoaders[values.suite!];
+  if (values["cases-file"] && !loadCases)
+    throw new Error("--cases-file adds tool-choice, recall, reply-style or approval cases only");
   const replyMode = ReplyModeSchema.safeParse(values["reply-mode"] ?? "chat");
   if (!replyMode.success) throw new Error("Unknown reply mode; use chat or messages");
   const suites: Record<
@@ -227,6 +262,27 @@ async function main() {
       fixtureVersion: MEMORY_FIXTURE_VERSION,
       judge: { version: MEMORY_JUDGE_VERSION, calibration: MEMORY_JUDGE_CALIBRATION },
     },
+    "memory-long": {
+      cases: MEMORY_LONG_EVAL_CASES,
+      fixtureVersion: MEMORY_LONG_FIXTURE_VERSION,
+      judge: { version: MEMORY_LONG_JUDGE_VERSION, calibration: MEMORY_LONG_JUDGE_CALIBRATION },
+    },
+    "memory-dreaming": {
+      cases: MEMORY_DREAMING_EVAL_CASES,
+      fixtureVersion: MEMORY_DREAMING_FIXTURE_VERSION,
+      judge: {
+        version: MEMORY_DREAMING_JUDGE_VERSION,
+        calibration: MEMORY_DREAMING_JUDGE_CALIBRATION,
+      },
+    },
+    "team-learning": {
+      cases: TEAM_LEARNING_EVAL_CASES,
+      fixtureVersion: TEAM_LEARNING_FIXTURE_VERSION,
+      judge: {
+        version: TEAM_LEARNING_JUDGE_VERSION,
+        calibration: TEAM_LEARNING_JUDGE_CALIBRATION,
+      },
+    },
     recall: {
       cases: RECALL_EVAL_CASES,
       fixtureVersion: RECALL_FIXTURE_VERSION,
@@ -251,6 +307,11 @@ async function main() {
       fixtureVersion: TOOL_CHOICE_FIXTURE_VERSION,
       judge: { version: TOOL_CHOICE_JUDGE_VERSION, calibration: TOOL_CHOICE_JUDGE_CALIBRATION },
     },
+    "reply-style": {
+      cases: REPLY_STYLE_EVAL_CASES,
+      fixtureVersion: REPLY_STYLE_FIXTURE_VERSION,
+      judge: { version: REPLY_STYLE_JUDGE_VERSION, calibration: REPLY_STYLE_JUDGE_CALIBRATION },
+    },
     "bot-files": { cases: BOT_FILES_EVAL_CASES, fixtureVersion: BOT_FILES_FIXTURE_VERSION },
     pages: { cases: PAGES_EVAL_CASES, fixtureVersion: PAGES_FIXTURE_VERSION },
     apps: {
@@ -263,9 +324,7 @@ async function main() {
     throw new Error(`Unknown suite; use ${[...Object.keys(suites), "approval"].join(", ")}`);
   const suite = suites[values.suite!]!;
   const suiteJudge = suite.judge;
-  const extraCases = values["cases-file"]
-    ? (values.suite === "recall" ? loadRecallCases : loadToolChoiceCases)(values["cases-file"])
-    : [];
+  const extraCases = values["cases-file"] ? loadCases!(values["cases-file"]) : [];
   const cases = [...suite.cases, ...extraCases];
   const fixtureVersion = extraCases.length
     ? `${suite.fixtureVersion}+${extraCases.length}-local`
@@ -342,6 +401,7 @@ async function main() {
     caseFixtureVersions: Object.fromEntries(
       selected.map((c) => [c.id, c.history?.version ?? fixtureVersion]),
     ),
+    autoDreamOnAdvanceDays: Boolean(values["dream-on-advance"]),
     codeRevision: codeRevision(),
     workingDiffHash: workingDiffHash(),
     /**
@@ -759,14 +819,12 @@ async function main() {
       STRIPE_WEBHOOK_SECRET: "",
       STRIPE_PRICE_ID: "",
     });
-    execFileSync("pnpm", ["--filter", "@rakazo/db", "generate"], {
-      stdio: "pipe",
-      timeout: 120_000,
-    });
-    execFileSync("pnpm", ["--filter", "@rakazo/db", "exec", "prisma", "migrate", "deploy"], {
-      stdio: "pipe",
-      timeout: 120_000,
-    });
+    await runProcess("pnpm", ["--filter", "@rakazo/db", "generate"], process.env);
+    await runProcess(
+      "pnpm",
+      ["--filter", "@rakazo/db", "exec", "prisma", "migrate", "deploy"],
+      process.env,
+    );
     // Import runtime modules only after generation; their barrel exports load Prisma.
     const { createApp } = await import("@rakazo/api/app");
     const { runTrial } = await import("../evals/runner.js");
@@ -799,6 +857,7 @@ async function main() {
         origin: source.origin?.kind === "reused" ? source.origin : origin,
       };
     };
+    const dreamPromptHash = dreamPromptDigest();
     for (let i = 0; i < trials.length; i++) {
       if (heldBack.has(trials[i]!.caseId)) continue;
       if (stopRequested) {
@@ -828,6 +887,9 @@ async function main() {
           : dispatcherFetch,
         connection.modelId!,
         (body) => {
+          const autoDreamOnAdvanceDays =
+            Boolean(values["dream-on-advance"]) && advancesClock(scenario);
+          const includesDreaming = runsDreaming(scenario) || autoDreamOnAdvanceDays;
           const fingerprint = caseFingerprint({
             request: body,
             connection,
@@ -836,6 +898,8 @@ async function main() {
             strategy: planned.strategy!,
             replyMode: replyMode.data,
             maxToolCalls: controls.maxToolCalls,
+            ...(autoDreamOnAdvanceDays ? { autoDreamOnAdvanceDays: true } : {}),
+            ...(includesDreaming && dreamPromptHash ? { dreamPromptHash } : {}),
           });
           const seen = report.fingerprint.cases[key];
           // A case whose first request differs between trials has no stable fingerprint.
@@ -872,6 +936,7 @@ async function main() {
             deploymentModel: Boolean(subjectOnPlan),
             pricing,
             judge,
+            autoDreamOnAdvanceDays: Boolean(values["dream-on-advance"]),
             createApp: async (composio, messaging, witnesses, site) => {
               const sandbox = new EvalSandboxProvider(scenario.computer);
               let acceptingCalls = true;
@@ -944,7 +1009,11 @@ async function main() {
                 web: composio.web,
                 ...(site ? { browser: site } : {}),
                 ...(scenario.botEmail ? { inboundEmail: EVAL_INBOUND_EMAIL } : {}),
-                ...(wakesRoutines(scenario) ? witnesses : {}),
+                ...(wakesRoutines(scenario)
+                  ? witnesses
+                  : advancesClock(scenario) || runsDreaming(scenario)
+                    ? { now: witnesses.now }
+                    : {}),
                 messagingOpenSignup: false,
                 defaultProvider: connection.provider,
                 defaultModel: connection.modelId!,

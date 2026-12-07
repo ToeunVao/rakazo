@@ -9,14 +9,15 @@ import {
 } from "@rakazo/adapter-kit";
 import type { ComputerUpdate } from "@rakazo/contracts";
 import { ComputerUpdateSchema } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, computerUsingRuns } from "@rakazo/core";
+import { computerUsingRuns, QUEUE_HOLDING_RUN_STATUSES } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
-import { draftRecordingsOfLeaseInTransaction, spaceTakesWork } from "@rakazo/db";
+import { draftRecordingsOfLeaseInTransaction, runsOnComputer, spaceTakesWork } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { announceUnsavedHome, scheduleComputerSleep } from "./computer-idle.js";
 import {
   ComputerBusyError,
   ComputerSpaceDeletingError,
+  computerReplacementRuns,
   replaceComputer,
 } from "./computer-lifecycle.js";
 import { sandboxKindCapabilities } from "./sandbox/sandbox-kind-capabilities.js";
@@ -36,22 +37,63 @@ const ABANDONED_MS = 60 * 60_000;
 const UNCONFIRMED_HANDBACK_STATUSES = ["reserving", "revoking"] as const;
 const PENDING_HANDBACK_STATUSES = ["reserving", "revoking", "revoked"] as const;
 
+// A run waiting for someone's answer holds no compute. Once answered, it waits
+// for the computer like any other run.
+function botBusyForComputerRepair(inPlace: boolean): Prisma.BotWhereInput {
+  return {
+    OR: [
+      { computerSwitching: true },
+      {
+        runs: {
+          some: inPlace
+            ? { status: { in: [...QUEUE_HOLDING_RUN_STATUSES] }, ...computerUsingRuns() }
+            : computerReplacementRuns(),
+        },
+      },
+    ],
+  };
+}
+
+export async function hasComputerRepairConflict(
+  prisma: PrismaClient,
+  computerId: string,
+  botId: string,
+  inPlace: boolean,
+): Promise<boolean> {
+  const conflict = await prisma.computer.findFirst({
+    where: {
+      id: computerId,
+      OR: [
+        // resolveComputerWork reads this bot’s lease. A finished run releases it without
+        // another signal, so a late cleanup must not keep the clients’ repair button disabled.
+        { executionLeases: { some: { botId: { not: botId }, expiresAt: { gt: new Date() } } } },
+        { bots: { some: botBusyForComputerRepair(inPlace) } },
+      ],
+    },
+    select: { id: true },
+  });
+  return conflict !== null;
+}
+
 export function computerUpdateView(row: {
   action: string;
   id: string;
   botId: string;
   status: string;
   stage: string;
-  computer: { scope: string; bots: { id: string; name: string }[] };
+  computer: {
+    scope: string;
+    bots: { id: string; name: string }[];
+    memberBot?: { id: string; name: string } | null;
+  };
 }): ComputerUpdate {
+  const bots = row.computer.memberBot ? [row.computer.memberBot] : row.computer.bots;
   return ComputerUpdateSchema.parse({
     canReleaseReservation: false,
     action: row.action,
     id: row.id,
-    botId: row.computer.bots.some((bot) => bot.id === row.botId)
-      ? row.botId
-      : (row.computer.bots[0]?.id ?? row.botId),
-    name: row.computer.bots.find((bot) => bot.id === row.botId)?.name ?? "",
+    botId: bots.some((bot) => bot.id === row.botId) ? row.botId : (bots[0]?.id ?? row.botId),
+    name: bots.find((bot) => bot.id === row.botId)?.name ?? "",
     mode: row.computer.scope === "team" ? "team" : "dedicated",
     status: row.status,
     stage: row.stage,
@@ -131,6 +173,18 @@ export async function queueComputerUpdate(
     }
 
     const revokeLeaseId = handback?.leaseId ?? null;
+    // A member's computer is no bot's link: its own runs on the bot are what keep it busy.
+    const memberBusy =
+      computer.scope === "member" &&
+      (await tx.run.findFirst({
+        where: {
+          AND: [runsOnComputer(computer)],
+          status: { in: [...QUEUE_HOLDING_RUN_STATUSES] },
+          ...computerUsingRuns(),
+        },
+        select: { id: true },
+      }));
+    if (memberBusy) throw busy("maintenance_claim_refused", observed);
     const update = await tx.computerUpdate.create({
       data: {
         computerId,
@@ -150,19 +204,14 @@ export async function queueComputerUpdate(
         controlHolder: { not: "user" },
         controlLeaseId: revokeLeaseId,
         executionLeases: { none: { expiresAt: { gt: new Date() } } },
-        bots: {
-          some: { id: botId, archivedAt: null },
-          none: {
-            OR: [
-              { computerSwitching: true },
-              {
-                runs: {
-                  some: { status: { in: [...ACTIVE_RUN_STATUSES] }, ...computerUsingRuns() },
-                },
+        ...(computer.scope === "member"
+          ? { memberBot: { id: botId, archivedAt: null, computerSwitching: false } }
+          : {
+              bots: {
+                some: { id: botId, archivedAt: null },
+                none: botBusyForComputerRepair(true),
               },
-            ],
-          },
-        },
+            }),
       },
       data: { maintenanceId: update.id },
     });
@@ -174,7 +223,12 @@ export async function queueComputerUpdate(
     const row = await tx.computerUpdate.findUniqueOrThrow({
       where: { id: update.id },
       include: {
-        computer: { include: { bots: { where: { id: botId }, select: { id: true, name: true } } } },
+        computer: {
+          include: {
+            bots: { where: { id: botId }, select: { id: true, name: true } },
+            memberBot: { select: { id: true, name: true } },
+          },
+        },
       },
     });
     return { row, handback };

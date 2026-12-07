@@ -103,6 +103,10 @@ function rowsFor(t: Tenant, tag: string): Array<[string, Record<string, unknown>
     ],
     ["userVoiceCredential", { userId: t.userId, provider: "p", secretId: t.personalSecretId }],
     ["trustedLinkSite", { userId: t.userId, site: `${tag}.example.test` }],
+    [
+      "mcpOAuthClient",
+      { userId: t.userId, name: `Google (${tag})`, clientId: `client-${tag}-${t.userId}` },
+    ],
     ["spendingLimit", { userId: t.userId, amount: 100, currency: "usd", period: "month" }],
     [
       "payment",
@@ -265,8 +269,14 @@ describePostgres("row-level security (PostgreSQL)", () => {
         "agentSkill",
         "userVoiceCredential",
         "trustedLinkSite",
+        "mcpOAuthClient",
       ].map(async (table) => {
-        const scope = ["userVoiceCredential", "vaultCredential", "trustedLinkSite"].includes(table)
+        const scope = [
+          "userVoiceCredential",
+          "vaultCredential",
+          "trustedLinkSite",
+          "mcpOAuthClient",
+        ].includes(table)
           ? "userId"
           : "spaceId";
         const ids = tenants.map((t) => t[scope]);
@@ -550,6 +560,34 @@ describePostgres("row-level security (PostgreSQL)", () => {
         }),
       );
       keep(
+        "memoryEntry",
+        await o.memoryEntry.create({
+          data: {
+            spaceId: t.spaceId,
+            userId: t.userId,
+            botId: t.botId,
+            scope: "bot",
+            shortId: "b1",
+            content: "c",
+          },
+        }),
+      );
+      keep(
+        "memoryDreamRun",
+        await o.memoryDreamRun.create({
+          data: {
+            spaceId: t.spaceId,
+            userId: t.userId,
+            botId: t.botId,
+            scope: "bot",
+            status: "applied",
+            triggerReason: "nightly",
+            promptVersion: "dream-v0",
+            stats: { added: 1 },
+          },
+        }),
+      );
+      keep(
         "actionApprovalRule",
         await o.actionApprovalRule.create({
           data: {
@@ -595,6 +633,36 @@ describePostgres("row-level security (PostgreSQL)", () => {
         }),
       ),
     ).rejects.toThrow(/row-level security/);
+    await expect(
+      runAsTenant(b, () =>
+        db.memoryEntry.create({
+          data: {
+            spaceId: a.spaceId,
+            userId: a.userId,
+            botId: a.botId,
+            scope: "bot",
+            shortId: "b2",
+            content: "x",
+          },
+        }),
+      ),
+    ).rejects.toThrow(/row-level security/);
+    await expect(
+      runAsTenant(b, () =>
+        db.memoryDreamRun.create({
+          data: {
+            spaceId: a.spaceId,
+            userId: a.userId,
+            botId: a.botId,
+            scope: "bot",
+            status: "applied",
+            triggerReason: "nightly",
+            promptVersion: "dream-v0",
+            stats: {},
+          },
+        }),
+      ),
+    ).rejects.toThrow(/row-level security/);
     expect(
       await runAsTenant(b, () =>
         db.bot.updateMany({ where: { id: a.botId }, data: { name: "x" } }),
@@ -602,6 +670,76 @@ describePostgres("row-level security (PostgreSQL)", () => {
     ).toEqual({ count: 0 });
     // The unscoped reads above are deliberate.
     drainUnscopedDatabaseAccess();
+  });
+
+  it("isolates memory dream runs across spaces for both bot and user scopes", async () => {
+    const seeded = new Map<string, string[]>();
+    await runAsSystem("row-level security test", async () => {
+      for (const t of tenants) {
+        const botRun = await db.memoryDreamRun.create({
+          data: {
+            spaceId: t.spaceId,
+            userId: t.userId,
+            botId: t.botId,
+            scope: "bot",
+            status: "applied",
+            triggerReason: "nightly",
+            promptVersion: "dream-v0",
+            stats: { added: 1 },
+          },
+        });
+        const userRun = await db.memoryDreamRun.create({
+          data: {
+            spaceId: t.spaceId,
+            userId: t.userId,
+            botId: null,
+            scope: "user",
+            status: "noop",
+            triggerReason: "nightly",
+            promptVersion: "dream-v0",
+            stats: {},
+          },
+        });
+        seeded.set(t.name, [botRun.id, userRun.id].sort());
+      }
+    });
+    const allIds = [...seeded.get("a")!, ...seeded.get("b")!];
+    try {
+      const visibleIds = async () =>
+        (
+          await db.memoryDreamRun.findMany({
+            where: { id: { in: allIds } },
+            select: { id: true },
+          })
+        )
+          .map((row) => row.id)
+          .sort();
+      expect(await runAsTenant(a, visibleIds)).toEqual(seeded.get("a"));
+      expect(await runAsTenant(b, visibleIds)).toEqual(seeded.get("b"));
+      expect(await visibleIds()).toEqual([]);
+      expect(await runAsSystem("row-level security test", visibleIds)).toEqual(allIds.sort());
+      await expect(
+        runAsTenant(b, () =>
+          db.memoryDreamRun.create({
+            data: {
+              spaceId: a.spaceId,
+              userId: a.userId,
+              botId: null,
+              scope: "user",
+              status: "applied",
+              triggerReason: "nightly",
+              promptVersion: "dream-v0",
+              stats: {},
+            },
+          }),
+        ),
+      ).rejects.toThrow(/row-level security/);
+    } finally {
+      await runAsSystem("row-level security test", () =>
+        db.memoryDreamRun.deleteMany({ where: { id: { in: allIds } } }),
+      );
+      drainUnscopedDatabaseAccess();
+    }
   });
 
   it("reports a bypass key that no longer matches until db:migrate runs again", async () => {
@@ -1081,6 +1219,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
       agentSkill: [],
       userVoiceCredential: [],
       trustedLinkSite: [],
+      mcpOAuthClient: [],
     };
     expect(await owners()).toEqual(none);
     expect(await runAsTenant(a, owners)).toEqual({
@@ -1092,6 +1231,7 @@ describePostgres("row-level security (PostgreSQL)", () => {
       agentSkill: [a.spaceId],
       userVoiceCredential: [a.userId],
       trustedLinkSite: [a.userId],
+      mcpOAuthClient: [a.userId],
     });
     const everyone = await runAsSystem("row-level security test", owners);
     expect(everyone.agentSkill).toEqual(tenants.map((t) => t.spaceId).sort());

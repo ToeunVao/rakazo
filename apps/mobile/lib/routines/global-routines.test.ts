@@ -38,6 +38,7 @@ function makeBot(id: string, name: string): DashboardBot {
     thinkingLevel: null,
     autoSpeak: false,
     fleetManagement: false,
+    memoryReview: true,
   };
 }
 
@@ -64,6 +65,7 @@ function makeRoutine(overrides: Partial<Routine> & { id: string; name: string })
     endsAt: null,
     createdAt: "2026-12-01T00:00:00.000Z",
     ...overrides,
+    eventFilters: overrides.eventFilters ?? {},
   };
 }
 

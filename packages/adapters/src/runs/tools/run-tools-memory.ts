@@ -4,18 +4,44 @@ import {
   HistorySearchInputSchema,
   isDeletableMemoryDocument,
   MEMORY_INDEX_PATH,
+  MEMORY_SUGGESTION_MAX_LENGTH,
 } from "@rakazo/contracts";
-import { readHistory, searchHistory } from "@rakazo/db";
+import {
+  canManageBotConversationMode,
+  createMemorySuggestion,
+  isPrivateBot,
+  isSpaceOwner,
+  readHistory,
+  searchHistory,
+} from "@rakazo/db";
+import { bestEffort } from "@rakazo/logging";
+import type { MemoryOperation } from "@rakazo/memory";
+import { importanceToLabel } from "@rakazo/memory";
 import { redactConnectorPayload } from "../../integrations/connector-safety.js";
-import { stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
+import { resolveMemoryEntryStore } from "../../memory/memory-context.js";
+import { latestEndedDate, stampMemoryEntry, userMemoryDate } from "../../memory/memory-expiry.js";
 import { reportRecallFailure } from "../../memory/memory-failures.js";
+import {
+  TEAM_LEARNING_ALREADY_SUGGESTED_NOTE,
+  TEAM_LEARNING_OUTSIDE_PRIVATE_CHAT,
+  TEAM_LEARNING_SUGGESTED_NOTE,
+} from "../../memory/memory-suggestions.prompt.js";
 import { editMemory } from "../../memory/memory-tools.js";
 import { MAX_RECALLED_MEMORIES } from "../../runtime/context/history-compaction.prompt.js";
-import { RememberInputSchema } from "../../tools/builtin-conversation.tool-definition.js";
+import {
+  REMEMBER_ALREADY_SAVED_NOTE,
+  RememberInputSchema,
+} from "../../tools/builtin-conversation.tool-definition.js";
+import { SearchMemoryInputSchema } from "../../tools/builtin-memory.tool-definition.js";
 import type { RunContext } from "../assembly/run-context.js";
 import { markReadOutsideContent } from "../assembly/run-context.js";
+import { notifyMemorySuggestion } from "../lifecycle/run-notifications.js";
 import { argsError } from "../turn/tool-args.js";
 import type { ToolCall, ToolHandlers } from "./run-tool-gate.js";
+import {
+  PRIVATE_BOT_MEMORY_REFUSAL,
+  PRIVATE_CHAT_SHARED_MEMORY_REFUSAL,
+} from "./run-tools-memory.prompt.js";
 
 /** Cross-chat history requires a surviving direct human request in this app thread. */
 export function historyMyChatsAllowed(
@@ -61,6 +87,8 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
     channelId: ctx.source.channelId,
     searchBeforeSeq: ctx.source.historySearchBeforeSeq,
     allowMyChats,
+    // Only a private chat reaches its member's other private chats; a shared chat would show them.
+    requesterUserId: ctx.privateMemberUserId ?? undefined,
     searchAt: run.createdAt,
     ...(run.trigger === "routine" ? { ownerOnly: run.userId } : {}),
   };
@@ -99,22 +127,190 @@ async function readHistoryTool(ctx: RunContext, call: ToolCall) {
   return call.finish(redacted);
 }
 
+function normalizeRememberArgs(args: Record<string, unknown>): Record<string, unknown> {
+  const dropBlankOptional = (obj: Record<string, unknown>, keys: readonly string[]) => {
+    const copy: Record<string, unknown> = { ...obj };
+    for (const key of keys) {
+      const value = copy[key];
+      if (value === null || (typeof value === "string" && !value.trim())) {
+        delete copy[key];
+      }
+    }
+    return copy;
+  };
+  const top = dropBlankOptional(args, ["path"]);
+  if (Array.isArray(top.operations)) {
+    top.operations = top.operations.map((op) =>
+      op && typeof op === "object" && !Array.isArray(op)
+        ? dropBlankOptional(op as Record<string, unknown>, [
+            "id",
+            "old_text",
+            "topic",
+            "kind",
+            "importance",
+            "until",
+          ])
+        : op,
+    );
+  }
+  return top;
+}
+
+function toMemoryOperations(
+  operations: ReadonlyArray<
+    | {
+        action: "add";
+        content: string;
+        topic?: string;
+        kind?: "profile" | "log";
+        importance?: "critical" | "normal" | "low";
+        until?: string;
+      }
+    | {
+        action: "replace";
+        id?: string;
+        old_text?: string;
+        content: string;
+        topic?: string;
+        kind?: "profile" | "log";
+        importance?: "critical" | "normal" | "low";
+        until?: string;
+      }
+    | { action: "remove"; id?: string; old_text?: string }
+  >,
+): MemoryOperation[] {
+  return operations.map((operation) => {
+    if (operation.action === "remove") {
+      return {
+        action: "remove",
+        ...(operation.id ? { id: operation.id } : {}),
+        ...(operation.old_text ? { old_text: operation.old_text } : {}),
+      };
+    }
+    if (operation.action === "replace") {
+      return {
+        action: "replace",
+        ...(operation.id ? { id: operation.id } : {}),
+        ...(operation.old_text ? { old_text: operation.old_text } : {}),
+        content: operation.content,
+        ...(operation.topic ? { topic: operation.topic } : {}),
+        ...(operation.kind ? { kind: operation.kind } : {}),
+        ...(operation.importance ? { importance: operation.importance } : {}),
+        ...(operation.until ? { until: operation.until } : {}),
+      };
+    }
+    return {
+      action: "add",
+      content: operation.content,
+      ...(operation.topic ? { topic: operation.topic } : {}),
+      ...(operation.kind ? { kind: operation.kind } : {}),
+      ...(operation.importance ? { importance: operation.importance } : {}),
+      ...(operation.until ? { until: operation.until } : {}),
+    };
+  });
+}
+
+function formatMemoryArchivedTag(expiresAt: string | null, endsWhen: string | null): string {
+  if (expiresAt) return `[archived, ended ${expiresAt}]`;
+  if (endsWhen) return `[archived, ended when ${endsWhen}]`;
+  return "[archived]";
+}
+
 /** Memory documents, semantic memory and thread history. */
 export const memoryTools: ToolHandlers = {
   async remember(ctx, call) {
     const { deps, runId, bot, thread, context, run } = ctx;
-    const { args } = call;
-    const parsed = RememberInputSchema.safeParse(args);
+    const parsed = RememberInputSchema.safeParse(normalizeRememberArgs(call.args));
     if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
+    const member = ctx.privateMemberUserId;
+    // A private bot's own memory reaches every member's private chat, so from a group or a
+    // channel only the people who may edit it in its settings save there.
+    if (
+      !parsed.data.shared &&
+      !member &&
+      isPrivateBot(bot) &&
+      !(await canManageBotConversationMode(
+        deps.prisma,
+        { spaceId: run.spaceId, userId: run.userId },
+        bot,
+      ))
+    )
+      return call.finish({ error: PRIVATE_BOT_MEMORY_REFUSAL });
     const today = await userMemoryDate(deps.prisma, run.userId, deps.now?.() ?? new Date());
+    const now = deps.now?.() ?? new Date();
+        const memoryEntries = resolveMemoryEntryStore(deps);
+    if (memoryEntries && !member) {
+      ctx.state.seenMemoryEntryIds ??= new Set();
+      const result = await memoryEntries.applyOperations({
+        spaceId: run.spaceId,
+        userId: run.userId,
+        botId: bot.id,
+        scope: parsed.data.shared ? "user" : "bot",
+        documentPath: parsed.data.path?.trim() || MEMORY_INDEX_PATH,
+        operations: toMemoryOperations(parsed.data.operations),
+        today,
+        endedBefore: latestEndedDate(now),
+        now,
+        seenEntryIds: ctx.state.seenMemoryEntryIds,
+        sourceRunId: runId,
+        sourceThreadId: thread.id,
+      });
+      if (!result.ok) {
+        return call.finish({
+          error: result.error,
+          ...(result.closestEntries?.length ? { entries: result.closestEntries } : {}),
+        });
+      }
+      for (const id of result.addedSeenEntryIds) {
+        ctx.state.seenMemoryEntryIds.add(id);
+      }
+      const created = result.created.map((entry) => ({
+        id: entry.shortId,
+        topic: entry.topic,
+        kind: entry.kind,
+        tier: entry.tier,
+        content: entry.content,
+      }));
+      const replaced = result.replaced.map(({ previous, current }) => ({
+        previousId: previous.shortId,
+        id: current.shortId,
+      }));
+      const removed = result.removed.map((entry) => entry.shortId);
+      const demotedToCold = result.demoted.map((entry) => entry.shortId);
+      const alreadySavedNote =
+        result.alreadySaved && result.alreadySaved.length > 0
+          ? {
+              alreadySaved: result.alreadySaved,
+              note: REMEMBER_ALREADY_SAVED_NOTE,
+            }
+          : undefined;
+      return call.finish({
+        ok: true,
+        ...(created.length ? { created } : {}),
+        ...(replaced.length ? { replaced } : {}),
+        ...(removed.length ? { removed } : {}),
+        ...(demotedToCold.length ? { demotedToCold } : {}),
+        ...alreadySavedNote,
+      });
+    }
+
     const operations = parsed.data.operations.map((operation) =>
       operation.action !== "remove" && operation.content?.trim()
         ? { ...operation, content: stampMemoryEntry(operation.content, today, operation.until) }
         : operation,
     );
+    // In a private chat, shared memory reaches every member: only a Space owner writes it there.
+    if (
+      parsed.data.shared &&
+      member &&
+      !(await isSpaceOwner(deps.prisma, { spaceId: run.spaceId, userId: member }))
+    )
+      return call.finish({ error: PRIVATE_CHAT_SHARED_MEMORY_REFUSAL });
     const owner = parsed.data.shared
       ? { scope: "user" as const }
-      : { scope: "bot" as const, botId: bot.id };
+      : member
+        ? { scope: "member" as const, botId: bot.id, memberUserId: member }
+        : { scope: "bot" as const, botId: bot.id };
     // A save may edit any document the memory already has, such as an imported one. A path it
     // does not have means the index: a save never creates a document, so models cannot
     // invent file names to get past the size cap.
@@ -129,8 +325,16 @@ export const memoryTools: ToolHandlers = {
       const path = existing?.path ?? MEMORY_INDEX_PATH;
       const edit = editMemory(existing?.content ?? "", operations);
       if ("error" in edit) return call.finish(edit);
-      const { content } = edit;
-      if (content === (existing?.content ?? "")) return call.finish({ ok: true });
+      const { content, alreadySaved } = edit;
+      // Without this, a model reads the unchanged add as a new copy and deletes the original.
+      const result = alreadySaved
+        ? {
+            ok: true,
+            alreadySaved,
+            note: REMEMBER_ALREADY_SAVED_NOTE,
+          }
+        : { ok: true };
+      if (content === (existing?.content ?? "")) return call.finish(result);
       try {
         await deps.memory.commit(
           {
@@ -143,28 +347,158 @@ export const memoryTools: ToolHandlers = {
           },
           context,
         );
-        return call.finish({ ok: true });
+        return call.finish(result);
       } catch (error) {
         if (!(error instanceof MemoryRevisionConflictError) || attempt >= 3) throw error;
       }
     }
   },
+  async search_memory(ctx, call) {
+    const { deps, bot, context, run } = ctx;
+    const parsed = SearchMemoryInputSchema.safeParse(withoutBlankFields(call.args));
+    if (!parsed.success) return call.finish({ error: argsError(parsed.error) });
+    const memoryEntries = resolveMemoryEntryStore(deps);
+    if (!memoryEntries) {
+      if (parsed.data.query) {
+        const limit = parsed.data.limit ?? 20;
+        const requestedScope = parsed.data.scope ?? "all";
+        let rawHits: Awaited<ReturnType<typeof deps.memory.search>>;
+        if (requestedScope === "bot") {
+          rawHits = await deps.memory.search(
+            { query: parsed.data.query, scope: "bot", botId: bot.id },
+            context,
+          );
+        } else if (requestedScope === "shared") {
+          rawHits = await deps.memory.search({ query: parsed.data.query, scope: "user" }, context);
+        } else {
+          const [botHits, sharedHits] = await Promise.all([
+            deps.memory.search({ query: parsed.data.query, scope: "bot", botId: bot.id }, context),
+            deps.memory.search({ query: parsed.data.query, scope: "user" }, context),
+          ]);
+          rawHits = [...botHits, ...sharedHits];
+        }
+        const fallbackPayload = {
+          hits: rawHits.slice(0, limit),
+          coldTopics: [],
+          totalColdCount: 0,
+        };
+        const finalFallback = ctx.secrets?.length
+          ? redactConnectorPayload(fallbackPayload, ctx.secrets)
+          : fallbackPayload;
+        return call.finish(finalFallback);
+      }
+      return call.finish({ hits: [], coldTopics: [], totalColdCount: 0 });
+    }
+
+    const response = await memoryEntries.searchEntries({
+      spaceId: run.spaceId,
+      botId: bot.id,
+      query: parsed.data.query,
+      topic: parsed.data.topic,
+      scope: parsed.data.scope ?? "all",
+      limit: parsed.data.limit,
+    });
+
+    const payload = {
+      hits: response.hits.map((hit) => ({
+        id: hit.entry.shortId,
+        scope: hit.entry.scope === "user" ? ("shared" as const) : ("bot" as const),
+        topic: hit.entry.topic,
+        tier: hit.entry.tier,
+        kind: hit.entry.kind,
+        importance: importanceToLabel(hit.entry.importance),
+        content: hit.entry.content,
+        ...(hit.entry.savedDate ? { savedDate: hit.entry.savedDate } : {}),
+        ...(hit.expiresAt ? { expiresAt: hit.expiresAt } : {}),
+        ...(hit.endsWhen ? { endsWhen: hit.endsWhen } : {}),
+        ...(hit.archived ? { status: formatMemoryArchivedTag(hit.expiresAt, hit.endsWhen) } : {}),
+      })),
+      coldTopics: response.coldTopics,
+      totalColdCount: response.totalColdCount,
+    };
+    const finalPayload = (
+      ctx.secrets?.length ? redactConnectorPayload(payload, ctx.secrets) : payload
+    ) as typeof payload;
+
+    ctx.state.seenMemoryEntryIds ??= new Set();
+    const visibleHitIds: string[] = [];
+    for (const [index, hit] of response.hits.entries()) {
+      // Do not mark hits as seen when redaction hid or masked part of their content from the bot.
+      if (finalPayload.hits[index]?.content !== hit.entry.content) continue;
+      ctx.state.seenMemoryEntryIds.add(hit.entry.id);
+      visibleHitIds.push(hit.entry.id);
+    }
+    if (visibleHitIds.length > 0) {
+      void bestEffort(
+        "record memory hits",
+        memoryEntries.recordHits(visibleHitIds, deps.now?.() ?? new Date()),
+      );
+    }
+
+    return call.finish(finalPayload);
+  },
   async delete_shared_memory(ctx, call) {
-    const { deps, context } = ctx;
+    const { deps, context, run } = ctx;
     const path = String(call.args.path ?? "").trim();
     if (!path) return call.finish({ error: "path is required" });
+    const member = ctx.privateMemberUserId;
+    if (member && !(await isSpaceOwner(deps.prisma, { spaceId: run.spaceId, userId: member })))
+      return call.finish({ error: PRIVATE_CHAT_SHARED_MEMORY_REFUSAL });
     if (!isDeletableMemoryDocument(path)) {
       return call.finish({ error: `${path} cannot be deleted; edit its content instead.` });
     }
     const doc = (await deps.memory.read({ scope: "user", path }, context)).documents[0];
     if (!doc) return call.finish({ error: `No shared memory document named ${path}.` });
     // The id pins the document just read, so a newer one saved at the same path stays.
-    const { removed } = await deps.memory.remove(
-      { id: doc.id, scope: "user", path: doc.path },
-      context,
-    );
+    const memoryEntries = resolveMemoryEntryStore(deps);
+    const { removed } = memoryEntries
+      ? await memoryEntries.removeDocumentWithEntries({
+          id: doc.id,
+          spaceId: context.spaceId,
+          scope: "user",
+          botId: null,
+          documentPath: doc.path,
+        })
+      : await deps.memory.remove({ id: doc.id, scope: "user", path: doc.path }, context);
     if (!removed) return call.finish({ error: `${path} was already deleted.` });
     return call.finish({ ok: true, path: doc.path });
+  },
+  /**
+   * Shared memory stays closed to a private chat's member; general know-how they teach waits here
+   * for the bot's creator or a Space owner to approve into the bot's memory.
+   */
+  async suggest_team_learning(ctx, call) {
+    const { deps, runId, bot, thread, run } = ctx;
+    const member = ctx.privateMemberUserId;
+    if (!member) return call.finish({ error: TEAM_LEARNING_OUTSIDE_PRIVATE_CHAT });
+    const content = typeof call.args.content === "string" ? call.args.content.trim() : "";
+    if (!content) return call.finish({ error: "content is required" });
+    if (content.length > MEMORY_SUGGESTION_MAX_LENGTH)
+      return call.finish({
+        error: `Keep it under ${MEMORY_SUGGESTION_MAX_LENGTH} characters: one short fact.`,
+      });
+    const { created } = await createMemorySuggestion(deps.prisma, {
+      spaceId: run.spaceId,
+      botId: bot.id,
+      proposerUserId: member,
+      content,
+      sourceRunId: runId,
+      sourceThreadId: thread.id,
+    });
+    if (!created) return call.finish({ ok: true, note: TEAM_LEARNING_ALREADY_SUGGESTED_NOTE });
+    void bestEffort(
+      "notify reviewers of a memory suggestion",
+      Promise.all([
+        deps.events.publishSpaceChange?.(run.spaceId, "memory"),
+        notifyMemorySuggestion(deps, {
+          spaceId: run.spaceId,
+          botId: bot.id,
+          proposerUserId: member,
+          content,
+        }),
+      ]),
+    );
+    return call.finish({ ok: true, note: TEAM_LEARNING_SUGGESTED_NOTE });
   },
   async recall_memory(ctx, call) {
     const { bot, thread, context } = ctx;

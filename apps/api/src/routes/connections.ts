@@ -7,6 +7,7 @@ import {
   sanitizeIntegrationError,
 } from "@rakazo/adapters";
 import type { Actor } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
 import type { AppPermissionTool } from "@rakazo/core";
 import {
   appToolApprovalKey,
@@ -17,10 +18,13 @@ import {
 } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
+  allowConnectedTool,
   connectionIn,
+  connectionListIn,
   IsolationError,
   managedOrganizationId,
   recordSecurityEvent,
+  ToolNotAllowedError,
 } from "@rakazo/db";
 import { bestEffort, getLogger } from "@rakazo/logging";
 import { connectionCreatedEvent } from "../auth/security-audit.js";
@@ -93,6 +97,14 @@ async function reconcileConnections(
   const connectedIds: string[] = [];
   const updates = [
     ...sync.connectIds.map((id) => async (tx: Prisma.TransactionClient) => {
+      const row = rows.find((candidate) => candidate.id === id);
+      try {
+        if (row) await allowConnectedTool(tx, owner, [spaceToolKey("app", row.provider)]);
+      } catch (error) {
+        // A blocked app stays pending; completing the sign-in ends it and removes the account.
+        if (error instanceof ToolNotAllowedError) return;
+        throw error;
+      }
       const updated = await tx.connection.updateMany({
         where: { id, spaceId: owner.spaceId, userId: owner.userId, status: "pending" },
         data: { status: "connected" },
@@ -146,6 +158,9 @@ async function reconcileConnections(
 
 export function connectionsRoutes(ctx: RouterContext) {
   const { deps, authed } = ctx;
+  const chatApps = deps.messaging?.enabled
+    ? availableChatApps(deps.messaging.providers, Boolean(deps.messagingInstallations))
+    : [];
   const healthChecks = new Map<
     string,
     {
@@ -234,16 +249,13 @@ export function connectionsRoutes(ctx: RouterContext) {
             }
           }),
         );
-        const chatApps = deps.messaging?.enabled
-          ? availableChatApps(deps.messaging.providers, Boolean(deps.messagingInstallations))
-          : [];
         return catalogs
           .flat()
           .map((item) => (isAvailableChatApp(item, chatApps) ? { ...item, chatApp: true } : item));
       }),
       list: authed.connections.list.handler(async ({ context }) => {
         const rows = await deps.prisma.connection.findMany({
-          where: connectionIn(context.actor),
+          where: await connectionListIn(deps.prisma, context.actor),
         });
         const managed = rows.some((row) => row.organizationId)
           ? await managedOrganizationId(deps.prisma, context.actor)
@@ -274,13 +286,18 @@ export function connectionsRoutes(ctx: RouterContext) {
           }),
         );
         return rows.map((row) => {
-          if (
+          const needsReconnect =
             row.organizationId &&
             row.status === "connected" &&
-            reconnect.get(row.connectorId)?.(row)
-          )
-            return connectionDto({ ...row, status: "error" }, managed);
-          return connectionDto(row, managed);
+            reconnect.get(row.connectorId)?.(row);
+          const connection = connectionDto(
+            needsReconnect ? { ...row, status: "error" } : row,
+            managed,
+          );
+          const chatApp =
+            row.organizationId &&
+            isAvailableChatApp({ slug: row.provider, name: row.provider }, chatApps);
+          return chatApp ? { ...connection, chatApp: true } : connection;
         });
       }),
       begin: authed.connections.begin.handler(({ context, input }) =>

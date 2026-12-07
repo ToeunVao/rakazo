@@ -56,6 +56,8 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "update_bot",
   "update_preferences",
   "remember",
+  "search_memory",
+  "suggest_team_learning",
   "save_memory",
   "recall_memory",
   "reflect_memory",
@@ -63,6 +65,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "schedule_list",
   "search_history",
   "read_history",
+  "routine_items",
   READ_MEETING_TRANSCRIPT,
   "read_email",
   "send_email",
@@ -85,11 +88,13 @@ const AREAS: Array<[area: string, matches: (name: string) => boolean]> = [
   ["memory", (name) => name.includes("memory")],
   [
     "media",
-    (name) => name.startsWith("generate_") || name === "render_plot" || name === "save_page",
+    (name) =>
+      name.startsWith("generate_") || ["render_plot", "show_products", "save_page"].includes(name),
   ],
   ["cloud agents", (name) => name.startsWith("cloud_agent_")],
   ["purchases", (name) => name.includes("purchase") || name === "paid_request"],
   ["email", (name) => name.includes("email")],
+  ["phone calls", (name) => name === "place_call" || name === "read_phone_call"],
 ];
 
 export function isDeferredTool(name: string): boolean {

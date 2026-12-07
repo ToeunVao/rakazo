@@ -25,6 +25,7 @@ describe("model setup gate", () => {
     funding?: Pick<BillingStatus, "creditPurchasesEnabled" | "funding" | "balanceUsd">;
   }) {
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       user: {
         findUniqueOrThrow: vi.fn().mockResolvedValue({
           email: "user@rakazo.test",
@@ -329,11 +330,13 @@ describe("model settings", () => {
       const readSecret = vi.fn(async () => ({ ciphertext }));
       const create = vi.fn();
       const tx = {
+        spacePolicy: { findUnique: async () => null },
         userModelCredential: { findFirst: vi.fn(async () => connection()) },
         secret: { findFirst: readSecret, create },
       };
       const deps = {
         prisma: {
+          spacePolicy: { findUnique: async () => null },
           userModelCredential: { findFirst: vi.fn(async () => connection()) },
           secret: { findFirst: readSecret },
           $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
@@ -369,6 +372,7 @@ describe("model settings", () => {
   function settingsDeps(stored: string, defaultModel = "served", provider = "zai") {
     let plaintext = stored;
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       $executeRaw: vi.fn(async () => 0),
       secret: {
         findFirst: vi.fn(async () => ({ ciphertext: "sealed" })),
@@ -377,6 +381,7 @@ describe("model settings", () => {
     };
     const deps = {
       prisma: {
+        spacePolicy: { findUnique: async () => null },
         $transaction: vi.fn(async (fn: (client: typeof tx) => unknown) => fn(tx)),
         userModelCredential: {
           findFirst: vi.fn(async ({ where }: { where: { id: string } }) =>
@@ -466,6 +471,21 @@ describe("model settings", () => {
     expect(tx.secret.update).toHaveBeenCalledWith({
       where: { id: "secret-1" },
       data: { ciphertext: "sealed-again" },
+    });
+  });
+
+  it("allows setting a manual contextWindow on an OpenRouter preset", async () => {
+    const { call, stored } = settingsDeps("sk-synthetic-key", "served", "openrouter");
+    const response = await call({
+      credentialId: "connection-1",
+      modelId: "@preset/deepseek-v4-1-flash-fp8",
+      settings: { contextWindow: 128_000 },
+    });
+    expect(response.status).toBe(200);
+    expect(stored()).toEqual({
+      kind: "api_key",
+      key: "sk-synthetic-key",
+      models: { "@preset/deepseek-v4-1-flash-fp8": { contextWindow: 128_000 } },
     });
   });
 
@@ -655,6 +675,7 @@ describe("model set default auth", () => {
     });
     const upsert = vi.fn(async () => ({ id: "pref-spark" }));
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: {
         findMany: vi.fn().mockResolvedValue([oauthCredential, apiCredential]),
       },
@@ -736,6 +757,7 @@ describe("model set default auth", () => {
     });
     const [work, personal] = [connection("cred-work"), connection("cred-personal")];
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: { findMany: vi.fn().mockResolvedValue([work, personal]) },
       userModelPreference: {
         findMany: vi
@@ -833,6 +855,7 @@ describe("model set default auth", () => {
     const upsert = vi.fn(async () => ({ id: "pref-luna" }));
     const updateMany = vi.fn(async () => ({ count: 1 }));
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: {
         findMany: vi.fn().mockResolvedValue([oauthCredential, apiCredential]),
       },
@@ -917,6 +940,7 @@ describe("model set default auth", () => {
     };
     const upsert = vi.fn(async () => ({ id: "pref-luna" }));
     const tx = {
+      spacePolicy: { findUnique: async () => null },
       userModelCredential: {
         findMany: vi.fn().mockResolvedValue([oauthCredential, apiCredential]),
       },
@@ -1085,15 +1109,20 @@ describe("bot model auth on save", () => {
       description: bot.description,
     }));
     const tx = {
-      $queryRaw: vi.fn(async () => []),
+      spacePolicy: { findUnique: async () => null },
+      $queryRaw: vi.fn(async (sql: TemplateStringsArray) =>
+        sql[0]?.includes("FROM bots") ? [{ userId: bot.userId, conversationMode: "shared" }] : [],
+      ),
       bot: { update: botUpdate },
       thread: { update: vi.fn(async () => ({ nextEventSeq: 2 })) },
       event: { create: vi.fn(async () => ({ seq: 1 })) },
     };
     const prisma = {
+      spacePolicy: { findUnique: async () => null },
       $queryRaw: vi.fn(async () => []),
       bot: {
         findFirst: vi.fn(async () => bot),
+        findUnique: vi.fn(async () => bot),
         findMany: vi.fn(async () => [{ ...bot, name: "Ada renamed" }]),
         update: botUpdate,
       },
@@ -1124,12 +1153,18 @@ describe("bot model auth on save", () => {
     };
   }
 
-  it("persists the daily check-in preference through the bot update route", async () => {
+  it("persists the daily check-in and memory review preferences through the bot update route", async () => {
     const { botUpdate, handler } = saveDeps({ modelId: spark, preferences: () => null });
-    const response = await call(handler, "bots/update", { botId: "bot-1", dailyCheckIns: false });
+    const response = await call(handler, "bots/update", {
+      botId: "bot-1",
+      dailyCheckIns: false,
+      memoryReview: false,
+    });
     expect(response.status).toBe(200);
     expect(botUpdate).toHaveBeenCalledWith(
-      expect.objectContaining({ data: expect.objectContaining({ dailyCheckIns: false }) }),
+      expect.objectContaining({
+        data: expect.objectContaining({ dailyCheckIns: false, memoryReview: false }),
+      }),
     );
   });
 
@@ -1223,6 +1258,23 @@ describe("bot model auth on save", () => {
         where: expect.objectContaining({ id: "secret-api", userId: actor.userId, spaceId: null }),
       }),
     );
+  });
+
+  it("refuses running the bot's model on a connection the member does not have", async () => {
+    const { botUpdate, handler } = saveDeps({ modelId: luna, preferences: () => null });
+
+    const response = await call(handler, "bots/update", {
+      botId: "bot-1",
+      modelProvider: "openai-codex",
+      modelId: luna,
+      modelCredentialId: "someone-elses",
+    });
+
+    expect(response.status).toBe(400);
+    await expect(response.json()).resolves.toEqual({
+      json: expect.objectContaining({ message: "Connect that model provider first" }),
+    });
+    expect(botUpdate).not.toHaveBeenCalled();
   });
 
   it("undoes a chat-made settings change only while it still holds", async () => {

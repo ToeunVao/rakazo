@@ -2,7 +2,10 @@ import { describe, expect, it } from "vitest";
 import { agentConnectionTools } from "../../tools/builtin.tool-definition.js";
 import {
   BUILTIN_AGENT_TOOL_NAMES,
+  COMPUTER_TOOL_NAMES,
+  READ_ONLY_AGENT_TOOLS,
   selectBuiltinToolsForRun,
+  takeoverOffInRun,
   unavailableBuiltinToolReasons,
 } from "./run-tool-selection.js";
 
@@ -111,6 +114,27 @@ describe("unavailableBuiltinToolReasons", () => {
     );
   });
 
+  it("explains computer tools when no computer is configured while respecting higher-priority reasons", () => {
+    const reasons = unavailableBuiltinToolReasons(
+      {
+        groupId: null,
+        trigger: "user",
+        disabledBuiltinTools: ["read_file"],
+        computerAvailable: false,
+      },
+      none,
+    );
+
+    expect(reasons.shell).toBe(
+      "shell is not available because no computer is configured for this bot.",
+    );
+    expect(reasons.attach_file).toBe(
+      "attach_file is not available because no computer is configured for this bot.",
+    );
+    expect(reasons.read_file).toBe("read_file is turned off for this bot.");
+    expect(reasons).not.toHaveProperty("web_search");
+  });
+
   it("gives no reason to a tool that was offered", () => {
     const reasons = unavailableBuiltinToolReasons(
       { groupId: "g", trigger: "tickets", disabledBuiltinTools: ["message_user"] },
@@ -147,5 +171,99 @@ describe("selectBuiltinToolsForRun", () => {
     expect(shellFor(true, true)).toContain("call computer_observe to open it");
     expect(shellFor(false, true)).toContain("call browser_snapshot,");
     expect(shellFor(false, false)).not.toContain("open a display");
+  });
+
+  it("marks search_memory read-only and hides it on messaging channel runs", () => {
+    expect(READ_ONLY_AGENT_TOOLS.has("search_memory")).toBe(true);
+    const channelTools = selectBuiltinToolsForRun({
+      graphicalToolsAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: true,
+    }).map((tool) => tool.name);
+    expect(channelTools).not.toContain("search_memory");
+    expect(channelTools).not.toContain("remember");
+  });
+
+  it("names create_child_routine in schedule_create only for a run with teammates offered it", () => {
+    const scheduleFor = (fleetManagement: boolean, hasTeammates = true) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        fleetManagement,
+        hasTeammates,
+      }).find((tool) => tool.name === "schedule_create")?.description;
+
+    expect(scheduleFor(true)).toContain("create_child_routine");
+    expect(scheduleFor(false)).not.toContain("create_child_routine");
+    expect(scheduleFor(true, false)).not.toContain("create_child_routine");
+  });
+
+  it("offers spawn_bot only to a run whose user may create bots", () => {
+    const offered = (createBotsAllowed: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: null,
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        fleetManagement: true,
+        createBotsAllowed,
+      }).some((tool) => tool.name === "spawn_bot");
+
+    expect(offered(true)).toBe(true);
+    expect(offered(false)).toBe(false);
+  });
+
+  it("hides bot computer tools when no computer is configured while keeping user computer and non-computer tools", () => {
+    const offered = selectBuiltinToolsForRun({
+      computerAvailable: false,
+      graphicalToolsAllowed: false,
+      pageBrowserAllowed: false,
+      groupId: null,
+      trigger: "user",
+      semanticMemoryEnabled: false,
+      messagingChannelRun: false,
+      userComputer: true,
+    }).map((tool) => tool.name);
+
+    expect(COMPUTER_TOOL_NAMES.has("render_plot")).toBe(true);
+    for (const name of COMPUTER_TOOL_NAMES) expect(offered).not.toContain(name);
+    expect(offered).toContain("web_search");
+    expect(offered).toContain("save_page");
+    expect(offered).toContain("user_computer_shell");
+  });
+});
+
+describe("takeover in a private bot's group chat", () => {
+  it("is off only in a group chat with a private bot", () => {
+    expect(takeoverOffInRun({ conversationMode: "private" }, { groupId: "g" })).toBe(true);
+    expect(takeoverOffInRun({ conversationMode: "private" }, { groupId: null })).toBe(false);
+    expect(takeoverOffInRun({ conversationMode: "shared" }, { groupId: "g" })).toBe(false);
+  });
+
+  it("is not offered there, and the model is told why", () => {
+    const tools = (takeoverOff: boolean) =>
+      selectBuiltinToolsForRun({
+        graphicalToolsAllowed: true,
+        groupId: "g",
+        trigger: "user",
+        semanticMemoryEnabled: false,
+        messagingChannelRun: false,
+        takeoverOff,
+      }).map((tool) => tool.name);
+    expect(tools(false)).toContain("request_takeover");
+    expect(tools(true)).not.toContain("request_takeover");
+    expect(tools(true)).toContain("computer_act");
+
+    const reasons = unavailableBuiltinToolReasons(
+      { groupId: "g", trigger: "user", takeoverOff: true },
+      none,
+    );
+    expect(reasons.request_takeover).toBe("request_takeover is not available in this group chat.");
   });
 });

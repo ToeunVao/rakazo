@@ -3,7 +3,30 @@
  * loading the rest of core. Every client folds events through these, so they agree on the result.
  */
 export { needsThreadSnapshotAfterEvent } from "../messages/events.js";
-export { prependThreadHistoryPage } from "../messages/message-pages.js";
+export type {
+  JumpedThreadWindow,
+  MessageIdentity,
+  ThreadHistory,
+  ThreadSnapshotSource,
+  ThreadView,
+} from "../messages/message-pages.js";
+export {
+  allThreadViewMessages,
+  appendJumpedNewerPage,
+  applyCachedSnapshot,
+  cacheableThreadSnapshot,
+  createThreadView,
+  leaveJumpedWindow,
+  openJumpedWindow,
+  prependJumpedOlderPage,
+  prependThreadHistoryPage,
+  reconcileThreadViewRefresh,
+  recordThreadImageSkips,
+  recordThreadViewImageSkips,
+  resetThreadViewHistory,
+  visibleThreadMessages,
+  visibleThreadOlderCursor,
+} from "../messages/message-pages.js";
 export { isActive } from "../runs/run-state.js";
 export type {
   LiveThreadMessage,
@@ -12,8 +35,12 @@ export type {
 } from "./thread-snapshot-events.js";
 export {
   activeThreadRuns,
+  applyEventToThreadView,
+  applySendReceiptToThreadView,
   applyThreadSendReceipt,
+  clearThreadView,
   mergeThreadSnapshot,
+  reconcileRefreshedThreadView,
   reduceThreadSnapshot,
   rememberTerminalRun,
 } from "./thread-snapshot-events.js";

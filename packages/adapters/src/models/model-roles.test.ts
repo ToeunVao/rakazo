@@ -70,11 +70,15 @@ describe("configured model selection", () => {
   }>([
     {
       name: "uses the bot's model with its own credential",
-      input: { override: bot, overrideCredential },
+      input: {
+        override: { ...bot, modelCredentialId: overrideCredential.id },
+        overrideCredential,
+      },
       expected: {
         provider: "bot-provider",
         id: "bot-model",
         credential: overrideCredential,
+        fixedPersonalConnection: true,
         thinkingLevel: "high",
       },
     },
@@ -100,11 +104,16 @@ describe("configured model selection", () => {
     },
     {
       name: "does not select an incomplete or sentinel bot override",
-      input: { override: { ...bot, modelId: "null" }, overrideCredential },
+      input: {
+        override: { ...bot, modelId: "null", modelCredentialId: spaceCredential.id },
+        overrideCredential,
+        main: { ...main, credentialId: spaceCredential.id },
+      },
       expected: {
         provider: "space-provider",
         id: "space-model",
         credential: spaceCredential,
+        connectionId: spaceCredential.id,
         thinkingLevel: "high",
       },
     },
@@ -223,6 +232,28 @@ describe("model roles", () => {
         env: { RAKAZO_AUTO_REVIEW_PROVIDER: "local-provider", RAKAZO_AUTO_REVIEW_MODEL: "judge" },
       }),
     ).toEqual({ primary: { provider: "local-provider", modelId: "judge" }, backups: [] });
+    expect(deploymentModelRole("memory", { ...deploymentDefaults, env: {} })).toEqual({
+      primary: null,
+      backups: [],
+    });
+    const offering = (id: string, input: number, output: number) => ({
+      id,
+      connectionId: "operator-connection",
+      provider: "approved-provider",
+      modelId: `${id}-model`,
+      price: { input, output, cacheRead: 0, cacheWrite: 0 },
+    });
+    expect(
+      deploymentModelRole("memory", {
+        ...deploymentDefaults,
+        env: {
+          MODEL_CREDIT_OFFERINGS: JSON.stringify({
+            defaultOfferingId: "frontier",
+            offerings: [offering("frontier", 5, 25), offering("small", 0.5, 2)],
+          }),
+        },
+      }),
+    ).toEqual({ primary: { provider: "approved-provider", modelId: "small-model" }, backups: [] });
   });
 
   it("uses the deployment's defaults for a member who chose nothing", async () => {
@@ -492,4 +523,54 @@ describe("an admin's default for everyone", () => {
       modelId: "anthropic/claude-haiku-5.5",
     });
   });
+});
+
+it("runs an own-key plan's credit on the cheapest offering, and on the deployment's model without offerings", () => {
+  const offering = (id: string, input: number, output: number) => ({
+    id,
+    connectionId: "operator-connection",
+    provider: "approved-provider",
+    modelId: `${id}-model`,
+    price: { input, output, cacheRead: 0, cacheWrite: 0 },
+  });
+  const env = {
+    MODEL_CREDIT_OFFERINGS: JSON.stringify({
+      defaultOfferingId: "frontier",
+      offerings: [offering("frontier", 5, 25), offering("small", 0.5, 2), offering("mid", 1, 4)],
+    }),
+  };
+  expect(deploymentModelRole("main", { ...deploymentDefaults, env }).primary).toEqual({
+    provider: "approved-provider",
+    modelId: "frontier-model",
+  });
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
+  ).toEqual({ provider: "approved-provider", modelId: "small-model" });
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env: {}, unspentCreditGrant: true }),
+  ).toEqual(deploymentModelRole("main", { ...deploymentDefaults, env: {} }));
+});
+
+it("skips a cheaper offering whose provider the deployment does not allow", () => {
+  vi.stubEnv("RAKAZO_MODEL_PROVIDER_ALLOWLIST", "allowed-provider");
+  const offering = (id: string, provider: string, price: number) => ({
+    id,
+    connectionId: "operator-connection",
+    provider,
+    modelId: `${id}-model`,
+    price: { input: price, output: price, cacheRead: 0, cacheWrite: 0 },
+  });
+  const env = {
+    MODEL_CREDIT_OFFERINGS: JSON.stringify({
+      defaultOfferingId: "frontier",
+      offerings: [
+        offering("frontier", "allowed-provider", 5),
+        offering("mid", "allowed-provider", 1),
+        offering("blocked", "blocked-provider", 0.1),
+      ],
+    }),
+  };
+  expect(
+    deploymentModelRole("main", { ...deploymentDefaults, env, unspentCreditGrant: true }).primary,
+  ).toEqual({ provider: "allowed-provider", modelId: "mid-model" });
 });

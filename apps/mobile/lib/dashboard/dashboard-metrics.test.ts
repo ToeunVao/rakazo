@@ -33,6 +33,7 @@ function makeBot(overrides: Partial<MobileBot> = {}): MobileBot {
     thinkingLevel: null,
     autoSpeak: false,
     fleetManagement: false,
+    memoryReview: true,
     crossSpaceCommunication: false,
     dailyCheckIns: false,
     meetingsEnabled: false,

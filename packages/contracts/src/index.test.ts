@@ -11,8 +11,10 @@ import {
   MODEL_ROUTING_ID_MESSAGE,
   ModelConnectInputSchema,
   ModelOAuthBeginSchema,
+  ModelRoleSchema,
   modelRoutingForm,
   modelRoutingReady,
+  modelSupportsRole,
   parseModelContextWindow,
   parseModelMaxImagesPerPrompt,
   parseModelMaxTokens,
@@ -24,6 +26,40 @@ import {
   usableModelId,
 } from "./index.js";
 import { integrationsRpc } from "./integrations/integrations-rpc.js";
+
+it("accepts one to ten products with bounded, strict fields and at least one photo", () => {
+  const item = {
+    title: "Kettle",
+    images: ["https://shop.example.test/a.png"],
+    rating: 0,
+    reviews: 0,
+  };
+  const parses = (items: unknown[], extras = {}) =>
+    MessageBlock.safeParse({ kind: "products", items, ...extras }).success;
+  expect(parses([item])).toBe(true);
+  expect(parses(Array(10).fill(item))).toBe(true);
+  expect(parses([])).toBe(false);
+  expect(parses(Array(11).fill(item))).toBe(false);
+  expect(parses([{ ...item, images: Array(5).fill("https://shop.example.test/a.png") }])).toBe(
+    true,
+  );
+  expect(parses([item], { unexpected: true })).toBe(false);
+  for (const invalid of [
+    { title: " " },
+    { title: "x".repeat(201) },
+    { price: "x".repeat(81) },
+    { rating: -0.1 },
+    { rating: 5.1 },
+    { reviews: -1 },
+    { reviews: 1.5 },
+    { images: undefined },
+    { images: [] },
+    { images: Array(6).fill("https://shop.example.test/a.png") },
+    { images: "https://shop.example.test/a.png" },
+    { unexpected: true },
+  ])
+    expect(parses([{ ...item, ...invalid }])).toBe(false);
+});
 
 describe("contracts", () => {
   it("leaves bot management to the database default and preserves explicit choices", () => {
@@ -315,6 +351,21 @@ describe("contracts", () => {
     expect(UpdateBotInput.safeParse({ botId: "bot-1", fleetManagement: "yes" }).success).toBe(
       false,
     );
+  });
+
+  it("accepts memoryReview on bot creates/updates and rejects non-boolean values", () => {
+    expect(CreateBotInput.parse({ name: "New bot" }).memoryReview).toBeUndefined();
+    expect(CreateBotInput.parse({ name: "New bot", memoryReview: false }).memoryReview).toBe(false);
+    expect(UpdateBotInput.parse({ botId: "bot-1", memoryReview: false }).memoryReview).toBe(false);
+    expect(UpdateBotInput.safeParse({ botId: "bot-1", memoryReview: "yes" }).success).toBe(false);
+  });
+
+  it("includes memory in ModelRoleSchema and matches non-decisions chat models", () => {
+    expect(ModelRoleSchema.parse("memory")).toBe("memory");
+    const chat = { provider: "openai", id: "gpt", label: "GPT", billing: "" };
+    expect(modelSupportsRole(chat, "memory")).toBe(true);
+    expect(modelSupportsRole({ ...chat, images: false }, "memory")).toBe(true);
+    expect(modelSupportsRole({ ...chat, protocol: "decisions" }, "memory")).toBe(false);
   });
 
   it("accepts a known reply mode on bot updates", () => {

@@ -4,7 +4,7 @@ import type { ModelCatalogEntry } from "./model-connections.js";
 import { ModelBackupChoiceSchema, modelChoiceListSchema } from "./model-connections.js";
 
 /** Add purposes here; connections, persistence, pickers and backups stay shared. */
-export const ModelRoleSchema = z.enum(["main", "approval", "computer"]);
+export const ModelRoleSchema = z.enum(["main", "approval", "computer", "memory"]);
 export type ModelRole = z.infer<typeof ModelRoleSchema>;
 export const ModelRoleChoiceSchema = ModelBackupChoiceSchema.extend({
   thinkingLevel: ThinkingLevelSchema.nullable().optional(),
@@ -21,6 +21,11 @@ export const ModelRoleSettingsSchema = z.object({
   backups: modelChoiceListSchema(ModelRoleChoiceSchema),
 });
 export type ModelRoleSettings = z.infer<typeof ModelRoleSettingsSchema>;
+export const ReplaceModelFallbackSchema = z.object({
+  key: z.string().min(1),
+  choice: ModelRoleChoiceSchema,
+});
+export type ReplaceModelFallback = z.infer<typeof ReplaceModelFallbackSchema>;
 export const ModelRoleUpdateSchema = ModelRoleSettingsSchema.partial();
 /** A member's choices plus what the deployment runs when they chose no model. */
 export const ModelRoleViewSchema = ModelRoleSettingsSchema.extend({

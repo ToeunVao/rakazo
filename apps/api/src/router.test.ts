@@ -568,7 +568,9 @@ describe("account preferences", () => {
   it.each([false, true])("checks work-card support before a token exists (%s)", async (enabled) => {
     const { deps, actor } = preferencesDeps("robot");
     const register = vi.fn().mockResolvedValue(false);
-    deps.workActivities = enabled ? { register, registerStarts: vi.fn() } : undefined;
+    deps.workActivities = enabled
+      ? { register, registerStarts: vi.fn(), endSession: vi.fn() }
+      : undefined;
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,
     });
@@ -641,7 +643,7 @@ describe("account preferences", () => {
     });
   });
 
-  it("ends only the calling session's push registration, keeping another session's", async () => {
+  it("ends only the calling session's push and status card registrations, keeping another session's", async () => {
     const { deps, actor } = preferencesDeps("robot");
     const calls: string[] = [];
     deps.pushTokens = {
@@ -655,17 +657,31 @@ describe("account preferences", () => {
         calls.push(`remove ${userId}`);
       }),
     };
+    deps.workActivities = {
+      register: vi.fn(),
+      registerStarts: vi.fn(),
+      endSession: vi.fn(async (userId: string, sessionId: string) => {
+        calls.push(`endWorkActivities ${userId} ${sessionId}`);
+      }),
+    };
     // A tablet of the same account holds the registration; the phone's session signs out.
     const phone = createRouterClient(createRouter(deps), {
       context: { actor, sessionId: "session-phone" } as never,
     });
     await expect(phone.notifications.unregisterPush()).resolves.toEqual({ ok: true });
-    expect(calls).toEqual([`endSession ${actor.userId} session-phone`]);
+    expect(calls).toEqual([
+      `endSession ${actor.userId} session-phone`,
+      `endWorkActivities ${actor.userId} session-phone`,
+    ]);
 
     // Without a session to end, the account-wide registration is still removed.
     const sessionless = createRouterClient(createRouter(deps), { context: { actor } as never });
     await expect(sessionless.notifications.unregisterPush()).resolves.toEqual({ ok: true });
-    expect(calls).toEqual([`endSession ${actor.userId} session-phone`, `remove ${actor.userId}`]);
+    expect(calls).toEqual([
+      `endSession ${actor.userId} session-phone`,
+      `endWorkActivities ${actor.userId} session-phone`,
+      `remove ${actor.userId}`,
+    ]);
   });
 });
 
@@ -678,6 +694,11 @@ describe("billing", () => {
     billing?: RouterDeps["billing"],
     signupSurvey: { userId: string } | null = null,
     analytics?: RouterDeps["analytics"],
+    experiment?: {
+      assignment: NonNullable<RouterDeps["experiments"]>;
+      surface: string;
+      hadPlan?: boolean;
+    },
   ) {
     const prisma = {
       user: {
@@ -686,6 +707,8 @@ describe("billing", () => {
           name: "Test User",
           avatarStyle: "robot",
           signupSurvey,
+          signupSurface: experiment?.surface,
+          billingTrialUsedAt: experiment?.hadPlan ? surveyCreatedAt : null,
           secrets: [],
         }),
       },
@@ -697,6 +720,7 @@ describe("billing", () => {
       prisma,
       billing,
       analytics,
+      experiments: experiment?.assignment,
       env: {
         defaultProvider: "fake",
         defaultModel: "fake-model",
@@ -750,6 +774,35 @@ describe("billing", () => {
     await expect(billingDeps(false, billing, { userId: "user-1" }).me()).resolves.toMatchObject({
       needsSignupSurvey: false,
     });
+  });
+
+  it("only moves the survey for web and desktop signups assigned survey-first", async () => {
+    const billing = { status: vi.fn() } as unknown as RouterDeps["billing"];
+    const assignment = {
+      variant: vi.fn().mockReturnValue("survey-first"),
+      tags: vi.fn(),
+      running: vi.fn(),
+    };
+    for (const surface of ["web", "desktop", "ios"]) {
+      const client = billingDeps(false, billing, null, undefined, { assignment, surface });
+      await expect(client.me()).resolves.toMatchObject({
+        signupSurveyBeforePayment: surface !== "ios",
+      });
+    }
+    expect(assignment.variant).toHaveBeenCalledWith("signup-survey-order", "user-1");
+    await expect(
+      billingDeps(false, billing, null, undefined, {
+        assignment,
+        surface: "web",
+        hadPlan: true,
+      }).me(),
+    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
+    await expect(
+      billingDeps(false, billing, { userId: "user-1" }, undefined, {
+        assignment,
+        surface: "web",
+      }).me(),
+    ).resolves.toMatchObject({ signupSurveyBeforePayment: false });
   });
 
   it("sends only the fixed survey choices to analytics", async () => {
@@ -1088,20 +1141,22 @@ describe("adapter refusals answered by type", () => {
   });
 
   describe("linking a chat identity to a bot", () => {
-    const link = (failure: Error) =>
-      call(
-        {
-          prisma: {
-            messagingIdentity: {
-              findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
-              update: vi.fn().mockRejectedValue(failure),
-            },
-            bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
-          },
-        } as unknown as RouterDeps,
-        "messaging/identities/setBot",
-        { identityId: "identity-1", botId: "bot-1" },
-      );
+    const link = (failure: Error) => {
+      const prisma = {
+        messagingIdentity: {
+          findFirst: vi.fn().mockResolvedValue({ id: "identity-1", userId: "user-1" }),
+          update: vi.fn().mockRejectedValue(failure),
+        },
+        bot: { findFirst: vi.fn().mockResolvedValue({ id: "bot-1" }) },
+        // The bot, locked for the move, is the caller's own.
+        $queryRaw: vi.fn().mockResolvedValue([{ userId: "user-1", conversationMode: "shared" }]),
+        $transaction: vi.fn((work: (tx: unknown) => Promise<unknown>) => work(prisma)),
+      };
+      return call({ prisma } as unknown as RouterDeps, "messaging/identities/setBot", {
+        identityId: "identity-1",
+        botId: "bot-1",
+      });
+    };
 
     it("answers a bot already linked elsewhere as a bad request", async () => {
       const response = await link(
@@ -1148,7 +1203,7 @@ describe("export.bot", () => {
   async function exportManifest(
     scope: "team" | "dedicated",
     home: LocalAgentHomeStore,
-    appearance?: { color: string; avatarSet?: "organic" | "rakazo" },
+    botFields?: { color?: string; avatarSet?: "organic" | "rakazo"; conversationMode?: "private" },
   ) {
     const prisma = {
       bot: {
@@ -1158,10 +1213,14 @@ describe("export.bot", () => {
           title: "",
           description: "",
           instructions: "",
-          ...appearance,
+          ...botFields,
           thread: { id: "thread-1" },
           computer: { id: "computer-1", scope, homeKey: "home-1" },
         }),
+      },
+      thread: {
+        findMany: vi.fn().mockResolvedValue([{ id: "member-chat", memberBotId: "bot-1" }]),
+        findUniqueOrThrow: vi.fn().mockResolvedValue({ id: "member-chat" }),
       },
       memoryDocument: { findMany: vi.fn().mockResolvedValue([]) },
       routine: { findMany: vi.fn().mockResolvedValue([]) },
@@ -1185,6 +1244,13 @@ describe("export.bot", () => {
   async function exportFiles(scope: "team" | "dedicated", home: LocalAgentHomeStore) {
     return (await exportManifest(scope, home)).files.sort((a, b) => a.path.localeCompare(b.path));
   }
+
+  it("does not read the shared computer when exporting a private bot", async () => {
+    const home = await homeWith({ "bots/bot-1/shared.txt": "team notes" });
+    const exportHome = vi.spyOn(home, "exportHome");
+    expect((await exportManifest("team", home, { conversationMode: "private" })).files).toEqual([]);
+    expect(exportHome).not.toHaveBeenCalled();
+  });
 
   it.each(["#8B5CF6::shape_3", "data:image/png;base64,aGVsbG8="])(
     "exports the selected set and untouched avatar value (%s)",
@@ -1303,6 +1369,7 @@ describe("memory documents", () => {
     await expect(client.memory.remove({ documentId: "doc-1" })).resolves.toEqual({ ok: true });
     expect(memoryDocument.findFirst).toHaveBeenCalledWith({
       where: { id: "doc-1", spaceId: "space-1" },
+      include: { bot: { select: { userId: true, conversationMode: true } } },
     });
     expect(memory.remove).toHaveBeenCalledWith(
       { id: "doc-1", scope: "bot", botId: "bot-1", path: "projects/retired.md" },
@@ -1342,5 +1409,296 @@ describe("memory documents", () => {
     const foreign = memoryClient(null);
     await expect(foreign.client.memory.remove({ documentId: "doc-2" })).rejects.toBeTruthy();
     expect(foreign.memory.remove).not.toHaveBeenCalled();
+  });
+
+  it("syncs MemoryEntry rows on memory/list, memory/update, memory/remove, and excludes ARCHIVE.md in memory/budget", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const now = new Date("2026-06-01T12:00:00Z");
+    const doc = {
+      id: "doc-1",
+      spaceId: "space-1",
+      userId: "user-1",
+      botId: "bot-1",
+      scope: "bot",
+      path: "USER.md",
+      content: "Original line",
+      revision: 1,
+      updatedAt: now,
+    };
+    const ensureSynced = vi.fn(async () => undefined);
+    const syncDocumentToEntries = vi.fn(async () => undefined);
+    const removeDocumentWithEntries = vi.fn(async () => ({ removed: true, count: 1 }));
+    const loadPromptState = vi.fn(async () => ({
+      botL1: [],
+      botL1Bytes: 0,
+      botL1Revision: 1,
+      botL2: [],
+      botL2Bytes: 0,
+      botL2Revision: 0,
+      otherBotDocs: [],
+      sharedL1: [],
+      sharedL1Bytes: 0,
+      sharedL1Revision: 0,
+      otherSharedDocs: [],
+      seenEntryIds: [],
+      coldTopics: [{ topic: "ArchiveTopic", count: 20 }],
+      totalColdCount: 20,
+    }));
+    const deps = {
+      prisma: {
+        bot: {
+          findFirst: vi.fn(async () => ({ id: "bot-1", spaceId: "space-1", archivedAt: null })),
+        },
+        user: { findUnique: vi.fn(async () => ({ timezone: "UTC" })) },
+        memoryDocument: {
+          findMany: vi.fn(async () => [doc]),
+          findFirst: vi.fn(async () => doc),
+        },
+      },
+      memory: {
+        commit: vi.fn(async () => ({
+          id: "doc-1",
+          path: "USER.md",
+          content: "Updated line",
+          revision: 2,
+        })),
+        remove: vi.fn(async () => ({ removed: true })),
+      },
+      memoryEntries: {
+        ensureSynced,
+        syncDocumentToEntries,
+        removeDocumentWithEntries,
+        loadPromptState,
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    await expect(client.memory.list({ botId: "bot-1" })).resolves.toHaveLength(1);
+    expect(ensureSynced).toHaveBeenCalledWith("bot", "bot-1", { spaceId: "space-1" });
+    expect(ensureSynced).toHaveBeenCalledWith("user", null, { spaceId: "space-1" });
+
+    const budget = await client.memory.budget({ botId: "bot-1" });
+    expect(budget.omitted).toEqual([]);
+    expect(budget.documents).toEqual([]);
+
+    const updatedResult = await client.memory.update({
+      documentId: "doc-1",
+      content: "Updated line",
+      expectedRevision: 1,
+    });
+    expect(updatedResult.revision).toBe(2);
+    expect(syncDocumentToEntries).toHaveBeenCalledWith(
+      expect.objectContaining({
+        id: "doc-1",
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: "USER.md",
+        content: "Updated line",
+      }),
+    );
+
+    await expect(client.memory.remove({ documentId: "doc-1" })).resolves.toEqual({ ok: true });
+    expect(deps.memory.remove).not.toHaveBeenCalled();
+    expect(removeDocumentWithEntries).toHaveBeenCalledWith({
+      id: "doc-1",
+      spaceId: "space-1",
+      scope: "bot",
+      botId: "bot-1",
+      documentPath: "USER.md",
+    });
+  });
+
+  it("returns live MemoryDocument state when concurrent writes advance revision during memory/update", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const t1 = new Date("2026-06-01T12:00:00Z");
+    const t2 = new Date("2026-06-01T12:00:05Z");
+    const findFirst = vi
+      .fn()
+      .mockResolvedValueOnce({
+        id: "doc-1",
+        spaceId: "space-1",
+        userId: "user-1",
+        botId: "bot-1",
+        scope: "bot",
+        path: "MEMORY.md",
+        content: "Original",
+        revision: 1,
+        updatedAt: t1,
+      })
+      .mockResolvedValueOnce({ updatedAt: t1 })
+      .mockResolvedValueOnce({
+        content: "Concurrent live content",
+        revision: 3,
+        updatedAt: t2,
+      });
+    const deps = {
+      prisma: { memoryDocument: { findFirst } },
+      memory: {
+        commit: vi.fn(async () => ({
+          id: "doc-1",
+          path: "MEMORY.md",
+          content: "Stale human edit",
+          revision: 2,
+        })),
+      },
+      memoryEntries: {
+        syncDocumentToEntries: vi.fn(async () => undefined),
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    const res = await client.memory.update({
+      documentId: "doc-1",
+      content: "Stale human edit",
+      expectedRevision: 1,
+    });
+    expect(res).toMatchObject({
+      id: "doc-1",
+      content: "Concurrent live content",
+      revision: 3,
+      updatedAt: t2.toISOString(),
+    });
+  });
+
+  it("still returns committed memory/update revision when eager entry sync fails transiently", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const deps = {
+      prisma: {
+        memoryDocument: {
+          findFirst: vi.fn().mockResolvedValue({
+            id: "doc-1",
+            spaceId: "space-1",
+            userId: "user-1",
+            botId: "bot-1",
+            scope: "bot",
+            path: "USER.md",
+            content: "Old content",
+            revision: 1,
+            updatedAt: new Date("2026-06-01T12:00:00Z"),
+          }),
+        },
+        memoryEntry: {
+          findMany: vi.fn().mockResolvedValue([]),
+        },
+      },
+      memory: {
+        commit: vi.fn(async () => ({
+          id: "doc-1",
+          path: "USER.md",
+          content: "Committed edit",
+          revision: 2,
+        })),
+      },
+      memoryEntries: {
+        syncDocumentToEntries: vi.fn().mockRejectedValue(new Error("transient db error")),
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    const res = await client.memory.update({
+      documentId: "doc-1",
+      content: "Committed edit",
+      expectedRevision: 1,
+    });
+    expect(res).toMatchObject({
+      id: "doc-1",
+      path: "USER.md",
+      content: "Committed edit",
+      revision: 2,
+    });
+  });
+
+  it("still returns memory/list documents when best-effort lazy sync fails", async () => {
+    const actor = {
+      spaceId: "space-1",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: true,
+    } satisfies Actor;
+    const deps = {
+      prisma: {
+        memoryDocument: {
+          findMany: vi.fn().mockResolvedValue([
+            {
+              id: "doc-1",
+              scope: "bot",
+              botId: "bot-1",
+              path: "MEMORY.md",
+              content: "# Assistant\n\nStored rule.\n",
+              revision: 3,
+              updatedAt: new Date("2026-06-01T12:00:00Z"),
+            },
+          ]),
+        },
+      },
+      memoryEntries: {
+        ensureSynced: vi.fn().mockRejectedValue(new Error("transient sync failure")),
+      },
+      env: { webOrigin: "https://example.test" },
+    } as unknown as RouterDeps;
+    const client = createRouterClient(createRouter(deps), { context: { actor } as never });
+
+    const list = await client.memory.list({ botId: "bot-1" });
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({
+      id: "doc-1",
+      path: "MEMORY.md",
+      content: "# Assistant\n\nStored rule.\n",
+      revision: 3,
+    });
+  });
+});
+
+describe("a paused Space", () => {
+  it("refuses its member's message with the paused error and writes nothing", async () => {
+    const actor = {
+      spaceId: "space-paused",
+      userId: "user-1",
+      email: "user@rakazo.test",
+      isDeploymentOwner: false,
+    } satisfies Actor;
+    const write = vi.fn();
+    const deps = {
+      prisma: {
+        space: { findUnique: vi.fn().mockResolvedValue({ pausedAt: new Date() }) },
+        $transaction: write,
+        run: { create: write },
+        message: { create: write },
+      },
+    } as unknown as RouterDeps;
+    const response = await handle(
+      appHandler(deps),
+      new Request("http://127.0.0.1/rpc/threads/send", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ json: { botId: "bot-1", text: "hello", clientNonce: "n-1" } }),
+      }),
+      { prefix: "/rpc", context: { actor } as never },
+    );
+    expect(response.status).toBe(403);
+    expect(await response.json()).toMatchObject({
+      json: { code: "SPACE_PAUSED", message: "This space is paused" },
+    });
+    expect(write).not.toHaveBeenCalled();
   });
 });

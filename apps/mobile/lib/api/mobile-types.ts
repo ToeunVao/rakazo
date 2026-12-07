@@ -10,8 +10,8 @@ import type {
   SpaceNavigation,
   ThreadSnapshot,
 } from "@rakazo/contracts";
-import type { LiveThreadMessage, LiveThreadRun, ThreadHistory } from "@rakazo/core";
-import { channelMessageLine, prependThreadHistoryPage } from "@rakazo/core";
+import type { LiveThreadMessage, LiveThreadRun } from "@rakazo/core";
+import { channelMessageLine } from "@rakazo/core";
 
 export type MobileBot = Pick<
   Bot,
@@ -33,11 +33,13 @@ export type MobileBot = Pick<
   | "computerMode"
   | "modelProvider"
   | "modelId"
+  | "modelCredentialId"
   | "thinkingLevel"
   | "autoSpeak"
   | "fleetManagement"
   | "crossSpaceCommunication"
   | "dailyCheckIns"
+  | "memoryReview"
   | "meetingsEnabled"
 > &
   Partial<Pick<Bot, "parentBotId" | "spaceId" | "instructions" | "snoozedUntil">>;
@@ -50,6 +52,7 @@ export type MobileMe = Pick<
   | "spaceId"
   | "defaultProvider"
   | "defaultModel"
+  | "defaultCredentialId"
   | "hostCredentialProvider"
   | "hostCredentialSource"
   | "needsModel"
@@ -136,13 +139,6 @@ export function mobileThreadRefreshResult(input: {
     (input.onScreen?.threadId !== input.fetched.threadId ||
       (input.fetched.cursor ?? -1) >= (input.onScreen.cursor ?? -1));
   return { commit, snapshot: commit ? input.fetched : input.onScreen };
-}
-export type MobileMessagePage = ThreadHistory<MobileMessage>;
-export function prependMobileMessagePage(
-  prev: MobileSnapshot | null,
-  page: MobileMessagePage,
-): MobileSnapshot | null {
-  return prependThreadHistoryPage(prev, page);
 }
 export function blockText(message: MobileMessage) {
   return message.blocks
