@@ -2,6 +2,16 @@ import type { AppIcon } from "@rakazo/contracts";
 import { DEFAULT_APP_ICON, isAppIcon } from "@rakazo/contracts";
 import { requireOptionalNativeModule } from "expo-modules-core";
 import type { ImageSourcePropType } from "react-native";
+import cloudIcon from "../../assets/app-icons/cloud.png";
+import defaultIcon from "../../assets/app-icons/default.png";
+import fireIcon from "../../assets/app-icons/fire.png";
+import forestIcon from "../../assets/app-icons/forest.png";
+import galaxyIcon from "../../assets/app-icons/galaxy.png";
+import glassIcon from "../../assets/app-icons/glass.png";
+import lightIcon from "../../assets/app-icons/light.png";
+import oceanIcon from "../../assets/app-icons/ocean.png";
+import sakuraIcon from "../../assets/app-icons/sakura.png";
+import sunsetIcon from "../../assets/app-icons/sunset.png";
 
 type NativeAppIcon = {
   supported(): Promise<boolean>;
@@ -17,17 +27,16 @@ const native = () => requireOptionalNativeModule<NativeAppIcon>("RakazoAppIcon")
 const ICON_SET_PREFIX = "AppIcon-";
 
 export const APP_ICON_IMAGES: Record<AppIcon, ImageSourcePropType> = {
-  default: require("../../assets/app-icons/default.png"),
-  sunglasses: require("../../assets/app-icons/sunglasses.png"),
-  headphones: require("../../assets/app-icons/headphones.png"),
-  beanie: require("../../assets/app-icons/beanie.png"),
-  cap: require("../../assets/app-icons/cap.png"),
-  tie: require("../../assets/app-icons/tie.png"),
-  "bow-tie": require("../../assets/app-icons/bow-tie.png"),
-  scarf: require("../../assets/app-icons/scarf.png"),
-  flower: require("../../assets/app-icons/flower.png"),
-  sprout: require("../../assets/app-icons/sprout.png"),
-  feet: require("../../assets/app-icons/feet.png"),
+  default: defaultIcon,
+  sunset: sunsetIcon,
+  ocean: oceanIcon,
+  galaxy: galaxyIcon,
+  light: lightIcon,
+  glass: glassIcon,
+  forest: forestIcon,
+  fire: fireIcon,
+  cloud: cloudIcon,
+  sakura: sakuraIcon,
 };
 
 export async function appIconSupported(): Promise<boolean> {

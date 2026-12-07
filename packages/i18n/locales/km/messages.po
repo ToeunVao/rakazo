@@ -1033,3 +1033,24 @@ msgstr "នាំចេញ JSON រូបតំណាង"
 
 msgid "Reset"
 msgstr "កំណត់ឡើងវិញ"
+
+msgid "Sunset"
+msgstr "ថ្ងៃលិច"
+
+msgid "Ocean"
+msgstr "មហាសមុទ្រ"
+
+msgid "Galaxy"
+msgstr "កាឡាក់ស៊ី"
+
+msgid "Forest"
+msgstr "ព្រៃឈើ"
+
+msgid "Fire"
+msgstr "ភ្លើង"
+
+msgid "Cloud"
+msgstr "ពពក"
+
+msgid "Sakura"
+msgstr "សាគូរ៉ា"

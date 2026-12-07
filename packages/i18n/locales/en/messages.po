@@ -14378,3 +14378,21 @@ msgstr "Share AI avatar prompt"
 
 msgid "Export avatar JSON"
 msgstr "Export avatar JSON"
+
+msgid "Sunset"
+msgstr "Sunset"
+
+msgid "Ocean"
+msgstr "Ocean"
+
+msgid "Galaxy"
+msgstr "Galaxy"
+
+msgid "Forest"
+msgstr "Forest"
+
+msgid "Fire"
+msgstr "Fire"
+
+msgid "Sakura"
+msgstr "Sakura"
