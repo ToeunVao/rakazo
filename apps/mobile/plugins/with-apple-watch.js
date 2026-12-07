@@ -40,7 +40,7 @@ function addWatchTarget(project, root, name, config) {
   const watchBundleIdentifier = `${config.ios.bundleIdentifier}.watchkitapp`;
   fs.cpSync(WATCH, directory, { recursive: true });
   fs.copyFileSync(
-    path.join(__dirname, "..", "assets", "icon.png"),
+    path.join(__dirname, "..", "assets", "app-icons", "default.png"),
     path.join(directory, "WatchAssets.xcassets", "AppIcon.appiconset", "app-icon.png"),
   );
   for (const file of [SHARED, "WatchRelay.swift", "WatchThread.swift"]) {

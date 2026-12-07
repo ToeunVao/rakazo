@@ -145,7 +145,7 @@
       "bundleIdentifier": "com.sedabuy.ai",
       "buildNumber": "6",
       "supportsTablet": true,
-      "icon": "./assets/icon.png",
+      "icon": "./assets/app-icons/default.png",
       "config": {
         "usesNonExemptEncryption": false
       },
