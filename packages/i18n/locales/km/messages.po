@@ -1054,3 +1054,51 @@ msgstr "ពពក"
 
 msgid "Sakura"
 msgstr "សាគូរ៉ា"
+
+msgid "Security"
+msgstr "សុវត្ថិភាព"
+
+msgid "App lock"
+msgstr "ចាក់សោកម្មវិធី"
+
+msgid "Face ID"
+msgstr "Face ID"
+
+msgid "Require authentication"
+msgstr "ទាមទារការផ្ទៀងផ្ទាត់"
+
+msgid "Immediately"
+msgstr "ភ្លាមៗ"
+
+msgid "After 1 minute"
+msgstr "បន្ទាប់ពី 1 នាទី"
+
+msgid "After 5 minutes"
+msgstr "បន្ទាប់ពី 5 នាទី"
+
+msgid "After 15 minutes"
+msgstr "បន្ទាប់ពី 15 នាទី"
+
+msgid "After 30 minutes"
+msgstr "បន្ទាប់ពី 30 នាទី"
+
+msgid "Never"
+msgstr "មិនដែល"
+
+msgid "Enable Face ID for SEDA Bot"
+msgstr "បើក Face ID សម្រាប់ SEDA Bot"
+
+msgid "Enable biometric unlock for SEDA Bot"
+msgstr "បើកការដោះសោដោយជីវមាត្រសម្រាប់ SEDA Bot"
+
+msgid "Could not enable biometric unlock"
+msgstr "មិនអាចបើកការដោះសោដោយជីវមាត្របានទេ"
+
+msgid "Protect SEDA Bot on this device without interrupting short app switches."
+msgstr "ការពារ SEDA Bot លើឧបករណ៍នេះដោយមិនរំខានការប្តូរកម្មវិធីរយៈពេលខ្លី។"
+
+msgid "Biometric authentication is not set up on this device."
+msgstr "ការផ្ទៀងផ្ទាត់ដោយជីវមាត្រមិនទាន់ត្រូវបានដំឡើងលើឧបករណ៍នេះទេ។"
+
+msgid "Choose how long SEDA Bot can stay in the background before locking."
+msgstr "ជ្រើសរើសរយៈពេលដែល SEDA Bot អាចនៅផ្ទៃខាងក្រោយមុនពេលចាក់សោ។"

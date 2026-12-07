@@ -1,12 +1,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearBiometricLockOnSignOut,
+  DEFAULT_BIOMETRIC_LOCK_TIMEOUT,
   disableBiometricLock,
   enableBiometricLock,
   getBiometricLockSnapshot,
   loadBiometricLockState,
   lockSessionIfBiometricEnabled,
+  lockSessionOnForegroundIfNeeded,
+  noteAppBackgrounded,
   resetBiometricLockForTests,
+  setBiometricLockTimeout,
   unlockWithBiometrics,
 } from "./biometric-lock";
 
@@ -59,6 +63,7 @@ describe("biometric lock", () => {
       enabled: true,
       locked: false,
       loaded: true,
+      timeout: DEFAULT_BIOMETRIC_LOCK_TIMEOUT,
     });
 
     lockSessionIfBiometricEnabled();
@@ -74,6 +79,7 @@ describe("biometric lock", () => {
       enabled: true,
       locked: true,
       loaded: true,
+      timeout: DEFAULT_BIOMETRIC_LOCK_TIMEOUT,
     });
   });
 
@@ -116,5 +122,69 @@ describe("biometric lock", () => {
     await enableBiometricLock("Enable");
     await disableBiometricLock();
     expect(getBiometricLockSnapshot().enabled).toBe(false);
+  });
+
+  it("does not lock on brief app switches under the configured timeout, and locks once elapsed", async () => {
+    await enableBiometricLock("Enable");
+    expect(getBiometricLockSnapshot().timeout).toBe("5m");
+
+    noteAppBackgrounded(1_000);
+    // 2 minutes later — still within default 5m grace period.
+    lockSessionOnForegroundIfNeeded(1_000 + 2 * 60_000);
+    expect(getBiometricLockSnapshot().locked).toBe(false);
+
+    noteAppBackgrounded(10_000);
+    // 5 minutes later — meets threshold and locks.
+    lockSessionOnForegroundIfNeeded(10_000 + 5 * 60_000);
+    expect(getBiometricLockSnapshot().locked).toBe(true);
+  });
+
+  it("respects immediately, 1m, 15m, 30m, and never timeouts and persists them", async () => {
+    await enableBiometricLock("Enable");
+
+    await setBiometricLockTimeout("immediately");
+    noteAppBackgrounded(1_000);
+    lockSessionOnForegroundIfNeeded(1_001);
+    expect(getBiometricLockSnapshot().locked).toBe(true);
+    await unlockWithBiometrics("Unlock");
+
+    await setBiometricLockTimeout("1m");
+    noteAppBackgrounded(1_000);
+    lockSessionOnForegroundIfNeeded(1_000 + 59_000);
+    expect(getBiometricLockSnapshot().locked).toBe(false);
+    noteAppBackgrounded(1_000);
+    lockSessionOnForegroundIfNeeded(1_000 + 60_000);
+    expect(getBiometricLockSnapshot().locked).toBe(true);
+    await unlockWithBiometrics("Unlock");
+
+    await setBiometricLockTimeout("15m");
+    noteAppBackgrounded(1_000);
+    lockSessionOnForegroundIfNeeded(1_000 + 14 * 60_000);
+    expect(getBiometricLockSnapshot().locked).toBe(false);
+    noteAppBackgrounded(1_000);
+    lockSessionOnForegroundIfNeeded(1_000 + 15 * 60_000);
+    expect(getBiometricLockSnapshot().locked).toBe(true);
+    await unlockWithBiometrics("Unlock");
+
+    await setBiometricLockTimeout("30m");
+    noteAppBackgrounded(1_000);
+    lockSessionOnForegroundIfNeeded(1_000 + 29 * 60_000);
+    expect(getBiometricLockSnapshot().locked).toBe(false);
+    noteAppBackgrounded(1_000);
+    lockSessionOnForegroundIfNeeded(1_000 + 30 * 60_000);
+    expect(getBiometricLockSnapshot().locked).toBe(true);
+    await unlockWithBiometrics("Unlock");
+
+    await setBiometricLockTimeout("never");
+    noteAppBackgrounded(1_000);
+    lockSessionOnForegroundIfNeeded(1_000 + 24 * 60 * 60_000);
+    expect(getBiometricLockSnapshot().locked).toBe(false);
+
+    // Persisted "never" also stays unlocked on cold startup.
+    resetBiometricLockForTests();
+    const restored = await loadBiometricLockState(true);
+    expect(restored.timeout).toBe("never");
+    expect(restored.enabled).toBe(true);
+    expect(restored.locked).toBe(false);
   });
 });

@@ -68,7 +68,8 @@ import { replaceWithSignIn } from "../lib/auth/auth-routing";
 import {
   clearBiometricLockOnSignOut,
   loadBiometricLockState,
-  lockSessionIfBiometricEnabled,
+  lockSessionOnForegroundIfNeeded,
+  noteAppBackgrounded,
   useBiometricLock,
 } from "../lib/auth/biometric-lock";
 import { useReferral } from "../lib/billing/referral";
@@ -410,8 +411,11 @@ function LayoutContent() {
   useEffect(
     () =>
       subscribeAppState((state) => {
-        if (state === "active") void refreshDeviceDateFormat();
-        if (state === "background") lockSessionIfBiometricEnabled();
+        if (state === "active") {
+          void refreshDeviceDateFormat();
+          lockSessionOnForegroundIfNeeded();
+        }
+        if (state === "background") noteAppBackgrounded();
       }),
     [],
   );

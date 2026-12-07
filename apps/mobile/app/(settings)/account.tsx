@@ -350,6 +350,11 @@ export default function Account({ embedded = false }: { embedded?: boolean } = {
               icon: { ios: "gearshape", android: "settings-outline" },
             } as const,
             {
+              title: t`Security`,
+              href: "/security",
+              icon: { ios: "lock.shield", android: "shield-outline" },
+            } as const,
+            {
               title: t`Models`,
               href: "/models",
               icon: { ios: "cpu", android: "hardware-chip-outline" },
