@@ -57,6 +57,7 @@ export const CORE_BUILTIN_TOOL_NAMES: ReadonlySet<string> = new Set([
   "update_preferences",
   "remember",
   "search_memory",
+  "suggest_team_learning",
   "save_memory",
   "recall_memory",
   "reflect_memory",

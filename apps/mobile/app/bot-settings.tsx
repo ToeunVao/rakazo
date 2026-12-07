@@ -40,6 +40,7 @@ import {
   BotDashboardHero,
   BotOverviewStats,
 } from "../components/bots/bot-settings-dashboard";
+import { MemorySuggestions } from "../components/bots/memory-suggestions";
 import { useComputerHomeVersionRows } from "../components/computers/computer-home-versions";
 import { useComputerMaintenanceRows } from "../components/computers/computer-maintenance-actions";
 import { glassHeaderOptions } from "../components/native/glass-title";
@@ -605,6 +606,7 @@ function BotSettings() {
           </SettingsGroup>
         </View>
         {botId ? <BotContextCards key={`${botId}-work`} botId={botId} section="work" /> : null}
+        {botId ? <MemorySuggestions key={`${botId}-suggestions`} botId={botId} /> : null}
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={t`Advanced`}

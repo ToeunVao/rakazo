@@ -56,6 +56,7 @@ export const BUILTIN_TOOL_NAMES = [
   "remember",
   "search_memory",
   "delete_shared_memory",
+  "suggest_team_learning",
   "web_search",
   "web_fetch",
   "service_call",

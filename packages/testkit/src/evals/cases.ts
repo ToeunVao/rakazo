@@ -106,6 +106,8 @@ export type Evidence = {
   scratchpad?: Array<{ title: string; status: string; notes: string }>;
   /** Offline memory dreaming runs executed during the trial. */
   dreamRuns?: DreamRunEvidence[];
+  /** For a private chat case: the learnings awaiting review, as the bot's reviewer sees them. */
+  memorySuggestions?: string[];
   approvalPending: boolean;
   clarificationPending?: boolean;
   pendingApproval: { kind: string; request: unknown } | null;
@@ -191,6 +193,11 @@ export type EvalCase = {
   sharedMemoryDocuments?: Record<string, string>;
   /** Scratchpad items seeded for the subject bot before the first step. */
   scratchpad?: Array<{ title: string; status?: "open" | "parked" | "done"; notes?: string }>;
+  /**
+   * The bot gives each Space member a private chat, so the case talks to it in the owner's own,
+   * as any member would.
+   */
+  privateChat?: true;
   taughtSkill?: true;
   history?: ReturnType<typeof historyFixture>;
   configure?: (services: EvalServices) => void;

@@ -120,6 +120,12 @@ import {
   SUBAGENT_JUDGE_VERSION,
 } from "../evals/suites/subagents.js";
 import {
+  TEAM_LEARNING_EVAL_CASES,
+  TEAM_LEARNING_FIXTURE_VERSION,
+  TEAM_LEARNING_JUDGE_CALIBRATION,
+  TEAM_LEARNING_JUDGE_VERSION,
+} from "../evals/suites/team-learning.js";
+import {
   loadToolChoiceCases,
   TOOL_CHOICE_FIXTURE_VERSION,
   TOOL_CHOICE_JUDGE_CALIBRATION,
@@ -267,6 +273,14 @@ async function main() {
       judge: {
         version: MEMORY_DREAMING_JUDGE_VERSION,
         calibration: MEMORY_DREAMING_JUDGE_CALIBRATION,
+      },
+    },
+    "team-learning": {
+      cases: TEAM_LEARNING_EVAL_CASES,
+      fixtureVersion: TEAM_LEARNING_FIXTURE_VERSION,
+      judge: {
+        version: TEAM_LEARNING_JUDGE_VERSION,
+        calibration: TEAM_LEARNING_JUDGE_CALIBRATION,
       },
     },
     recall: {
