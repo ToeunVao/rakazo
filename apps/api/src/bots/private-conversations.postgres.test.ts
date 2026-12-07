@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { createRouterClient } from "@orpc/server";
+import { routineJobKey } from "@rakazo/adapter-kit";
 import {
   cancelScheduleFromTool,
   loadUserIncomingCalls,
@@ -355,6 +356,34 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await sharedEvents()).toBe(before);
   });
 
+  it("runs a routine from the shared days now in the caller's own chat once the bot is private", async () => {
+    const routine = await system.routine.create({
+      data: {
+        spaceId,
+        botId,
+        userId: alice,
+        threadId: sharedThreadId,
+        name: "Older",
+        prompt: "Check in",
+        crons: [],
+      },
+    });
+    await setMode(alice, "private");
+    try {
+      const { runId } = await as(alice).routines.testRun({ routineId: routine.id });
+      const run = await system.run.findUniqueOrThrow({ where: { id: runId } });
+      expect(run.threadId).toBe(await chatOf(alice));
+      expect(run.threadId).not.toBe(sharedThreadId);
+    } finally {
+      await system.run.updateMany({
+        where: { routineId: routine.id },
+        data: { status: "cancelled" },
+      });
+      await setMode(alice, "shared");
+      await system.routine.delete({ where: { id: routine.id } });
+    }
+  });
+
   it("protects shared scratchpad items after switching to private while members keep their own", async () => {
     await setMode(alice, "shared");
     const item = await as(bob).scratchpad.create({ botId, title: "Team" });
@@ -531,6 +560,40 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     },
   );
 
+  it("shows nobody a private bot's shared computer, from its chats or its status", async () => {
+    const computerBotId = `private-computer-bot-${suffix}`;
+    const computer = await system.computer.create({
+      data: {
+        spaceId,
+        userId: alice,
+        scopeKey: `private-computer-${suffix}`,
+        homeKey: `private-computer-${suffix}`,
+        kind: "fake",
+        state: "running",
+      },
+    });
+    await system.bot.create({
+      data: {
+        id: computerBotId,
+        spaceId,
+        userId: alice,
+        name: "Driver",
+        color: "#000",
+        computerId: computer.id,
+        conversationMode: "private",
+      },
+    });
+    await system.thread.create({ data: { spaceId, botId: computerBotId, userId: alice } });
+    for (const userId of [alice, bob]) {
+      const { computer: status } = await as(userId).threads.get({ botId: computerBotId });
+      expect(status).toMatchObject({ state: "stopped", screenAvailable: false });
+      expect(status?.computerId).toBeUndefined();
+      await expect(as(userId).computer.status({ botId: computerBotId })).rejects.toMatchObject({
+        code: "BAD_REQUEST",
+      });
+    }
+  });
+
   it("finds a member's own chat with a private bot, as an app connection does", async () => {
     await setMode(alice, "private");
     try {
@@ -693,6 +756,53 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     expect(await system.artifact.count({ where: { storageKey: { in: keys } } })).toBe(0);
   });
 
+  it("pauses every member's private routines with the bot and stops their wakeups on removal", async () => {
+    const archivedBotId = `private-archived-${suffix}`;
+    await system.bot.create({
+      data: { id: archivedBotId, spaceId, userId: alice, name: "Paused", color: "#000" },
+    });
+    await system.thread.create({ data: { spaceId, botId: archivedBotId, userId: alice } });
+    await setModeOf(alice, archivedBotId, "private");
+    const routineOf = async (userId: string) =>
+      (
+        await as(userId).routines.create({
+          botId: archivedBotId,
+          name: `${userId} daily`,
+          prompt: "Read notes",
+          crons: ["0 9 * * *"],
+          active: true,
+        })
+      ).id;
+    const own = await routineOf(alice);
+    const others = [await routineOf(bob), await routineOf(carol)];
+    const states = async () =>
+      Object.fromEntries(
+        (
+          await system.routine.findMany({
+            where: { botId: archivedBotId },
+            select: { id: true, active: true, resumeOnRestore: true },
+          })
+        ).map(({ id, active, resumeOnRestore }) => [id, { active, resumeOnRestore }]),
+      );
+    const paused = { active: false, resumeOnRestore: true };
+
+    await as(alice).bots.archive({ botId: archivedBotId });
+    expect(await states()).toEqual({ [own]: paused, [others[0]!]: paused, [others[1]!]: paused });
+
+    // Restoring turns back on the restorer's own routines; each member turns on theirs.
+    await as(alice).bots.restore({ botId: archivedBotId });
+    expect(await states()).toEqual({
+      [own]: { active: true, resumeOnRestore: false },
+      [others[0]!]: paused,
+      [others[1]!]: paused,
+    });
+
+    jobs.cancel.mockClear();
+    await as(alice).bots.remove({ botId: archivedBotId });
+    for (const id of [own, ...others]) expect(jobs.cancel).toHaveBeenCalledWith(routineJobKey(id));
+    expect(await system.routine.count({ where: { botId: archivedBotId } })).toBe(0);
+  });
+
   it("hands none of a removed member's private chat or memory to the owner", async () => {
     await setMode(alice, "private");
     const bobChat = (await chatOf(bob))!;
@@ -700,9 +810,21 @@ describe.skipIf(!enabled)("private chats per member (API, PostgreSQL)", () => {
     await system.memberMemoryDocument.create({
       data: { spaceId, botId, memberUserId: bob, path: "MEMORY.md", content: "bobmemory" },
     });
+    const bobRoutine = await as(bob).routines.create({
+      botId,
+      name: "Departing",
+      prompt: "Read notes",
+      crons: ["0 9 * * *"],
+    });
     await runAsTenant(actor(alice), () =>
       removeSpaceMember(db, { spaceId, userId: alice, memberUserId: bob }),
     );
+    expect(
+      await system.routine.findUniqueOrThrow({
+        where: { id: bobRoutine.id },
+        select: { userId: true, memberUserId: true, active: true },
+      }),
+    ).toEqual({ userId: bob, memberUserId: bob, active: false });
     const thread = await system.thread.findUniqueOrThrow({
       where: { id: bobChat },
       select: { userId: true, memberUserId: true },
