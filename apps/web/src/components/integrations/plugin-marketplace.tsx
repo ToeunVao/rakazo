@@ -146,9 +146,23 @@ export function PluginRow({
   );
 }
 
-function sourceHref(source: string, sha: string | undefined) {
-  const [repo, subdir] = source.split("#");
-  return subdir ? `${repo}/tree/${sha ?? "HEAD"}/${subdir}` : repo;
+const ALLOWED_SOURCE_PROTOCOLS = new Set(["https:", "http:"]);
+
+function sourceHref(source: string, sha: string | undefined): string | undefined {
+  const [rawRepo, subdir] = source.split("#");
+  if (!rawRepo) return undefined;
+  let parsed: URL;
+  try {
+    parsed = new URL(rawRepo);
+  } catch {
+    return undefined;
+  }
+  if (!ALLOWED_SOURCE_PROTOCOLS.has(parsed.protocol)) return undefined;
+  if (subdir) {
+    const basePath = parsed.pathname.replace(/\/+$/, "");
+    parsed.pathname = `${basePath}/tree/${encodeURIComponent(sha ?? "HEAD")}/${subdir}`;
+  }
+  return parsed.toString();
 }
 
 const SKILLS_SHOWN = 5;
@@ -460,16 +474,28 @@ export function PluginDetail({
           <h2 className="truncate text-heading2 font-semibold text-foreground">
             {managed?.name ?? selection.name}
           </h2>
-          <a
-            href={sourceHref(selection.installedSource, detail?.resolvedSha)}
-            target="_blank"
-            rel="noreferrer"
-            title={detail ? `${selection.installedSource}@${detail.resolvedSha}` : undefined}
-            className="inline-flex items-center gap-1 text-body text-muted-foreground hover:text-foreground"
-          >
-            <Trans>View source</Trans>
-            <ArrowUpRight size={14} />
-          </a>
+          {(() => {
+            const href = sourceHref(selection.installedSource, detail?.resolvedSha);
+            if (!href) {
+              return (
+                <span className="block truncate text-body text-muted-foreground">
+                  {selection.installedSource}
+                </span>
+              );
+            }
+            return (
+              <a
+                href={href}
+                target="_blank"
+                rel="noreferrer"
+                title={detail ? `${selection.installedSource}@${detail.resolvedSha}` : undefined}
+                className="inline-flex items-center gap-1 text-body text-muted-foreground hover:text-foreground"
+              >
+                <Trans>View source</Trans>
+                <ArrowUpRight size={14} />
+              </a>
+            );
+          })()}
         </div>
         <div className="flex shrink-0 gap-2 pt-2">{headerAction()}</div>
       </div>

@@ -513,6 +513,21 @@ describe("plugin detail", () => {
     const clientIdInput = form?.querySelector("input:not([readonly])") as HTMLInputElement;
     expect(clientIdInput.value).toBe("stored-client-id");
   });
+
+  it("renders invalid or disallowed plugin source URLs as plain text and preserves valid GitHub links", async () => {
+    for (const unsafeSource of ["javascript:alert(1)", "not a valid url"]) {
+      await render({ pasted: unsafeSource });
+      expect(container.querySelector("a")).toBeNull();
+      expect(container.textContent).toContain(unsafeSource);
+    }
+
+    await render({ pasted: "https://github.com/example/notes#plugins/notes" });
+    const link = container.querySelector("a");
+    expect(link).not.toBeNull();
+    expect(link?.getAttribute("href")).toBe(
+      `https://github.com/example/notes/tree/${preview.resolvedSha}/plugins/notes`,
+    );
+  });
 });
 
 describe("integration fallback icons", () => {
