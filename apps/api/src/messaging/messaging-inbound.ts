@@ -51,10 +51,12 @@ import {
   accountPreferencesChangesScope,
   createThreadMessage,
   crossSpaceCommunicationAllowed,
+  isSharedBotIdentity,
   normalizeMessagingLinkCode,
   redeemMessagingLinkCode,
   SendClaimLostError,
   SpaceDeletionInProgressError,
+  sharedBotMessagingIdentity,
   spacePaused,
   THREAD_LOCK_TRANSACTION_OPTIONS,
 } from "@rakazo/db";
@@ -1175,6 +1177,8 @@ async function tryRedeemLinkCode(
     },
   );
   if (!redeemed) return false;
+  // A real code that could not link now: a link attempt still, never an ordinary message.
+  if (redeemed === "refused") return true;
   await Promise.all([
     deps.delivery.send([{ identityId: redeemed.identityId }]),
     deps.events.publishSpaceChange?.(
@@ -1337,9 +1341,7 @@ async function applyOwnerCommand(
 
   const connectedKey = `command:connected:${target.connection.id}`;
   const requesterIdentity = approved
-    ? await deps.prisma.messagingIdentity.findUnique({
-        where: { botId: target.connection.requesterBotId },
-      })
+    ? await sharedBotMessagingIdentity(deps.prisma, target.connection.requesterBotId)
     : null;
   const key = `command:${command}:${target.connection.id}`;
   const claimed = await deps.prisma.$transaction(async (tx) => {
@@ -1495,9 +1497,12 @@ async function handleChannelEvent(
       });
     }
     for (const address of participants) {
-      const identity = await tx.messagingIdentity.findUnique({
+      const linked = await tx.messagingIdentity.findUnique({
         where: { provider_address: { provider: event.provider, address } },
       });
+      // A private bot joins no group, so its link counts as none until the bot is shared again;
+      // the roster after that attaches it and invites its owner.
+      const identity = linked && (await isSharedBotIdentity(tx, linked)) ? linked : null;
       // A paused Space's member keeps their place untouched; a roster after resume updates it.
       if (identity && (await spacePaused(tx, identity.spaceId))) continue;
       const member = await tx.messagingChannelMember.findUnique({
@@ -1625,8 +1630,10 @@ async function handleChannelEvent(
     });
     if (!identity || (await accountDeactivated(deps.prisma, identity.userId))) continue;
     if (await spacePaused(deps.prisma, identity.spaceId)) continue;
+    // A group never reaches a private bot: its chats are each one member's own.
+    if (!(await isSharedBotIdentity(deps.prisma, identity))) continue;
     const thread = await linkedChatThread(deps.prisma, identity);
-    if (!thread) continue;
+    if (!thread || thread.memberUserId) continue;
     const target = {
       spaceId: identity.spaceId,
       userId: identity.userId,
@@ -1648,11 +1655,14 @@ async function handleChannelEvent(
         prompt,
         trigger: "messaging",
         clientNonce: `messaging:${event.provider}:${event.handle}`,
+        // Read again under the bot's lock: a switch to private chats since then keeps it out.
+        claim: (tx) => isLinkedChat(tx, target),
       });
       if (sent.runId) {
         await wakeRun(deps.jobs, sent.runId);
       }
     } catch (error) {
+      if (error instanceof SendClaimLostError) continue;
       droppedWhileDeleting(error);
     }
   }
