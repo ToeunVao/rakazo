@@ -261,8 +261,6 @@ export const EVAL_INBOUND_EMAIL = {
 };
 export const EVAL_BOT_EMAIL_NAME = "assistant";
 /** A case that wakes a routine, seeded or authored, needs its pushes and completion observed. */
-export const advancesClock = (scenario: EvalCase) =>
-  scenario.steps.some((step) => "advanceDays" in step);
 export const wakesRoutines = (scenario: EvalCase) =>
   Boolean(scenario.routine) ||
   scenario.steps.some((step) => "wakeRoutine" in step || "webhook" in step);

@@ -1531,11 +1531,6 @@ export async function runTrial(
           )
         ).suggestions.map((suggestion) => suggestion.content)
       : undefined;
-    const pages = await prisma.page.findMany({
-      where: { botId },
-      orderBy: { createdAt: "asc" },
-      select: { title: true, currentVersion: true },
-    });
     const routines = await prisma.routine.findMany({
       where: { botId },
       select: { name: true, prompt: true, crons: true, active: true, inChat: true },
