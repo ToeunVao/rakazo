@@ -14,10 +14,12 @@ import {
   BOT_INSTRUCTIONS_MAX_LENGTH,
   GROUP_MEMBER_MIN,
 } from "@rakazo/contracts";
-import { ACTIVE_RUN_STATUSES, retry } from "@rakazo/core";
+import { ACTIVE_RUN_STATUSES, ClientError, retry } from "@rakazo/core";
 import type { Prisma, PrismaClient, ThreadEvents } from "@rakazo/db";
 import {
   BotCreationLockedError,
+  assertCanChangeBot,
+  assertCanChangeLockedBot,
   cancelRunsInTransaction,
   clearEndedRunState,
   computerScopeKey,
@@ -29,6 +31,7 @@ import {
   legacyTeamHomeKey,
   pageImageStorageKeys,
   recordComputerRunEnd,
+  runAsSystemInTransaction,
   THREAD_LOCK_TRANSACTION_OPTIONS,
   teamComputerUserId,
   withTransactionRetry,
@@ -300,7 +303,18 @@ export async function archiveSpawnedBot(
   const confirmed = confirmSpawnedBotName(confirmName, target.name);
   if (!confirmed.ok) return confirmed;
   const self = target.id === input.spawnedByBotId;
-  await archiveBot(deps, target, context, self ? { keepRunId: input.runId } : undefined);
+  const actor = { spaceId: input.spaceId, userId: input.userId };
+  try {
+    // Checked first so a refused archive stops no work; the archive checks again under the row lock.
+    await assertCanChangeBot(deps.prisma, actor, target);
+    await archiveBot(deps, target, context, {
+      actor,
+      ...(self ? { keepRunId: input.runId } : {}),
+    });
+  } catch (error) {
+    if (error instanceof ClientError) return { error: error.message };
+    throw error;
+  }
   return { ok: true as const, botId: target.id, name: target.name };
 }
 
@@ -308,7 +322,7 @@ export async function archiveBot(
   deps: BotLifecycleDeps,
   bot: LifecycleBot,
   context: AdapterContext,
-  options?: { keepRunId?: string },
+  options?: { keepRunId?: string; actor?: Pick<Actor, "spaceId" | "userId"> },
 ) {
   const [dedicated, activeRuns, activeRoutines] = await Promise.all([
     deps.prisma.computer.findUnique({
@@ -369,6 +383,7 @@ export async function archiveBot(
         data: { state: "stopped" },
       });
     }
+    if (options?.actor) await assertCanChangeLockedBot(tx, options.actor, bot.id);
     await tx.bot.update({
       where: { id: bot.id },
       data: { archivedAt: bot.archivedAt ?? now, pinned: false },
@@ -471,12 +486,12 @@ export async function destroyBot(
               select: { id: true, historyCompactionGeneration: true },
             })
           : null;
-      const botArtifacts = await tx.artifact.findMany({
-        where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
-        select: { storageKey: true },
-      });
-      await tx.artifact.deleteMany({
-        where: { botId: bot.id, groupId: null, spaceId: bot.spaceId },
+      // Members' private files are hidden from whoever removes the bot, but go with it too.
+      const botArtifacts = await runAsSystemInTransaction(tx, "bot removal files", async () => {
+        const where = { botId: bot.id, groupId: null, spaceId: bot.spaceId };
+        const rows = await tx.artifact.findMany({ where, select: { storageKey: true } });
+        await tx.artifact.deleteMany({ where });
+        return rows;
       });
       // Like its files, the bot's own pages and their links go with it; group pages stay.
       const botPages = { botId: bot.id, groupId: null, spaceId: bot.spaceId };

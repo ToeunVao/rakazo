@@ -40,6 +40,7 @@ const FEEDBACK_HEAD_BUDGET_MS = 250;
  */
 export function useThreadLiveSubscription({
   botId,
+  chatThreadId,
   groupId,
   foreground,
   focused = false,
@@ -62,6 +63,8 @@ export function useThreadLiveSubscription({
   markReadIfVisible,
 }: {
   botId?: string;
+  /** The bot's chat for this person: a new one, after a switch to or from private chats, starts over. */
+  chatThreadId?: string;
   groupId?: string;
   foreground: boolean;
   focused?: boolean;
@@ -98,7 +101,7 @@ export function useThreadLiveSubscription({
     liveCursor.current = null;
     liveProjectionFloor.current = -1;
     completedRuns.current.clear();
-  }, [botId, groupId, sessionEpoch]);
+  }, [botId, chatThreadId, groupId, sessionEpoch]);
 
   useEffect(() => {
     feedbackBoundary.current = null;
@@ -156,7 +159,7 @@ export function useThreadLiveSubscription({
       boundary.pending.clear();
       if (feedbackBoundary.current === boundary) feedbackBoundary.current = null;
     };
-  }, [botId, groupId, foreground, focused, readOnly, sessionEpoch]);
+  }, [botId, chatThreadId, groupId, foreground, focused, readOnly, sessionEpoch]);
 
   useEffect(() => {
     // Resume the same chat from its applied cursor so pinned and expanded windows catch up.
@@ -321,6 +324,7 @@ export function useThreadLiveSubscription({
     };
   }, [
     botId,
+    chatThreadId,
     groupId,
     foreground,
     readOnly,

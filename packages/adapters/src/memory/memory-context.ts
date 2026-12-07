@@ -57,10 +57,13 @@ export async function loadAgentMemoryContextWithState(
     maxBytes?: number;
     memoryEntries?: MemoryEntryStore;
     prisma?: PrismaClient;
+    memberUserId?: string | null;
   } = {},
 ): Promise<LoadedAgentMemoryContext> {
-  const memoryEntries =
-    options.memoryEntries ?? resolveMemoryEntryStore({ prisma: options.prisma });
+  const memberUserId = options.memberUserId ?? undefined;
+  const memoryEntries = memberUserId
+    ? undefined
+    : (options.memoryEntries ?? resolveMemoryEntryStore({ prisma: options.prisma }));
   if (memoryEntries) {
     const now = options.now ?? new Date();
     const today =
@@ -74,14 +77,28 @@ export async function loadAgentMemoryContextWithState(
       botId,
       today,
       endedBefore,
-      now,
+      maxBytes: options.maxBytes,
     });
-    return buildAgentMemoryPromptFromSnapshot(snapshot, options.maxBytes);
+    return snapshot;
   }
-  const stored = await readStoredMemory(memory, botId, context);
+  const stored = await readStoredMemory(memory, botId, context, memberUserId);
   const { today } = options;
   if (today) {
     await Promise.all([
+      ...(memberUserId
+        ? [
+            bestEffort(
+              "archive ended private memory entries",
+              archiveEndedEntries(
+                memory,
+                { scope: "member", botId, memberUserId },
+                stored.member,
+                today,
+                context,
+              ),
+            ),
+          ]
+        : []),
       bestEffort(
         "archive ended memory entries",
         archiveEndedEntries(memory, { scope: "bot", botId }, stored.bot, today, context),
@@ -128,23 +145,29 @@ export async function readAgentMemory(
   botId: string,
   context: AdapterContext,
   today?: string,
+  memberUserId?: string,
 ): Promise<MemoryPromptDocument[]> {
-  return promptDocuments(await readStoredMemory(memory, botId, context), today);
+  return promptDocuments(await readStoredMemory(memory, botId, context, memberUserId), today);
 }
 
 type StoredDocument = MemorySnapshot["documents"][number];
-type StoredMemory = { bot: StoredDocument[]; user: StoredDocument[] };
+type StoredMemory = { member: StoredDocument[]; bot: StoredDocument[]; user: StoredDocument[] };
 
+/** Private memory is read only for the member a verified private chat belongs to. */
 async function readStoredMemory(
   memory: MemoryStore,
   botId: string,
   context: AdapterContext,
+  memberUserId?: string,
 ): Promise<StoredMemory> {
-  const [bot, user] = await Promise.all([
+  const [member, bot, user] = await Promise.all([
+    memberUserId
+      ? memory.read({ scope: "member", botId, memberUserId }, context)
+      : { documents: [] },
     memory.read({ scope: "bot", botId }, context),
     memory.read({ scope: "user" }, context),
   ]);
-  return { bot: bot.documents, user: user.documents };
+  return { member: member.documents, bot: bot.documents, user: user.documents };
 }
 
 function promptDocuments(stored: StoredMemory, today?: string): MemoryPromptDocument[] {
@@ -156,7 +179,11 @@ function promptDocuments(stored: StoredMemory, today?: string): MemoryPromptDocu
         scope,
         content: today ? splitEndedEntries(document.content, today).current : document.content,
       }));
-  return [...shown(stored.bot, "bot"), ...shown(stored.user, "user")];
+  return [
+    ...shown(stored.member, "member"),
+    ...shown(stored.bot, "bot"),
+    ...shown(stored.user, "user"),
+  ];
 }
 
 /**
@@ -165,7 +192,10 @@ function promptDocuments(stored: StoredMemory, today?: string): MemoryPromptDocu
  */
 async function archiveEndedEntries(
   memory: MemoryStore,
-  owner: { scope: "bot"; botId: string } | { scope: "user" },
+  owner:
+    | { scope: "member"; botId: string; memberUserId: string }
+    | { scope: "bot"; botId: string }
+    | { scope: "user" },
   documents: StoredDocument[],
   today: string,
   context: AdapterContext,

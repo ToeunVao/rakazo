@@ -295,12 +295,14 @@ export async function loadTurnContext(
             endedBefore,
             memoryEntries: deps.memoryEntries,
             prisma: deps.prisma,
+            memberUserId: parts.records.privateMemberUserId,
           }),
       savedContextHidden
         ? Promise.resolve("")
         : loadAgentScratchpadContext(deps, {
             spaceId: run.spaceId,
             botId: bot.id,
+            memberUserId: parts.records.privateMemberUserId,
           }),
       savedContextHidden || !ticketBoardEnabled
         ? Promise.resolve(undefined)

@@ -649,6 +649,7 @@ export type RoutineWatchTickDeps = RoutineWatchDeps & {
 };
 
 type TickRoutine = RoutineWatchTarget & {
+  memberUserId?: string | null;
   name: string;
   threadId?: string | null;
   endsAt?: Date | null;

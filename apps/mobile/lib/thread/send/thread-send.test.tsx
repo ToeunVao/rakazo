@@ -33,7 +33,10 @@ vi.mock("../../notifications/live-notifications", () => ({
   resumeLiveNotifications: async () => undefined,
 }));
 vi.mock("../../notifications/focus-prompt", () => ({ cancelFocusPrompt: () => undefined }));
-vi.mock("./unsent-sends", () => ({ prepareUnsentSends: async () => undefined }));
+const { prepareUnsentSends } = vi.hoisted(() => ({
+  prepareUnsentSends: vi.fn(async (): Promise<void> => undefined),
+}));
+vi.mock("./unsent-sends", () => ({ prepareUnsentSends }));
 vi.mock("../../api/session", () => ({
   loadSessionToken: async () => "token",
 
@@ -65,6 +68,7 @@ async function chat(messages: object[], jumpedMessages?: object[]) {
   const payloads: unknown[] = [];
   let sender!: Sender;
   let draft = "";
+  const snapRef = { current: { messages, ...shown } as object };
   const feedback = {
     setError: () => undefined,
     sendAttempt: (payload: unknown) => {
@@ -115,6 +119,7 @@ async function chat(messages: object[], jumpedMessages?: object[]) {
       showLatest: () => undefined,
       markCaughtUp: () => undefined,
       openBotChat: () => undefined,
+      shownThreadIdRef: { current: onScreen },
     } as never);
     return null;
   }
@@ -151,6 +156,8 @@ async function chat(messages: object[], jumpedMessages?: object[]) {
     sender: () => sender,
     root,
     sent,
+    snapRef,
+    payloads,
     tapOnPage: (pageId: string, title: string, text: string) =>
       act(async () => {
         offerPageReply("bot-1", { text, page: { id: pageId, title } });
@@ -196,6 +203,30 @@ it("taps only valid sends and confirms delivery only for the visible chat", asyn
     navigation.focused = true;
     await act(async () => view.root.unmount());
     subscription.mockRestore();
+  }
+});
+
+it("binds a send to the chat on screen before its messages load", async () => {
+  const view = await chat([], {}, "private-1");
+  try {
+    view.sender().composerRef.current?.addReply("before the page loads");
+    expect(await view.sent()).toMatchObject({ expectedThreadId: "private-1" });
+  } finally {
+    await act(async () => view.root.unmount());
+  }
+});
+
+it("drops a send whose chat moved between private and shared while it was prepared", async () => {
+  const view = await chat([], { botId: "bot-1", threadId: "private-1" });
+  try {
+    prepareUnsentSends.mockImplementationOnce(async () => {
+      view.snapRef.current = { messages: [], botId: "bot-1", threadId: "shared-1" };
+    });
+    view.sender().composerRef.current?.addReply("for me only");
+    await act(async () => view.sender().send());
+    expect(view.payloads).toEqual([]);
+  } finally {
+    await act(async () => view.root.unmount());
   }
 });
 

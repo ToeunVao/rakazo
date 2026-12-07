@@ -110,6 +110,7 @@ function fakeBot(id: string, name: string): Bot {
     memoryReview: true,
     fleetManagement: false,
     replyMode: "chat",
+    conversationMode: "shared",
     spawnKey: null,
   };
 }

@@ -19,6 +19,7 @@ import type { SavedChatsScope } from "../inbox/saved-chats";
 import {
   currentSavedChatsScope,
   liveSavedChatsScope,
+  matchesSavedChat,
   readSavedThread,
   savedChatsScope,
   savedChatTarget,
@@ -45,6 +46,7 @@ export function useThreadSync({
   history,
   scroll,
   botId,
+  chatThreadId,
   groupId,
   messageId,
   readOnly,
@@ -64,6 +66,8 @@ export function useThreadSync({
   history: ThreadHistory;
   scroll: ThreadListScroll;
   botId?: string;
+  /** The bot's chat for this person, which changes when the bot switches to private chats. */
+  chatThreadId?: string;
   groupId?: string;
   /** A search hit to open the chat around. */
   messageId?: string;
@@ -107,13 +111,13 @@ export function useThreadSync({
   function showSavedThread(signal: AbortSignal) {
     const target = savedChatTarget({ botId, groupId });
     // Another chat's messages must never stay on screen under this chat's name.
-    if (viewRef.current && savedChatTarget(viewRef.current.live) !== target) {
+    if (viewRef.current && !matchesSavedChat(viewRef.current.live, target, chatThreadId)) {
       commitView(null);
     }
     const show = (scope: SavedChatsScope) => {
       const onScreen = viewRef.current?.live;
       if (messageId || (onScreen && savedChatTarget(onScreen) === target)) return;
-      const saved = readSavedThread(scope, target);
+      const saved = readSavedThread(scope, target, chatThreadId);
       if (!saved) return;
       snapshotOrigin.current = scope;
       commitView(applyCachedSnapshot(viewRef.current, saved));
@@ -206,6 +210,7 @@ export function useThreadSync({
 
   const liveSubscribed = useThreadLiveSubscription({
     botId,
+    chatThreadId,
     groupId,
     foreground,
     focused,
