@@ -35,9 +35,24 @@ const HEX_COLOR = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/;
 const FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 const ALLOWED_ENVELOPE_KEYS = new Set(["definition", "color", "eyeColor", "depth", "material"]);
 const ALLOWED_DEF_KEYS = new Set(["version", "id", "name", "body", "eyes"]);
-const UNSAFE_CONTENT_PATTERN =
-  /<\s*\/?\s*(?:script|svg|foreignobject|iframe|object|embed|style|link|img)|javascript:|data:|https?:|url\s*\(|on[a-z]+\s*=/i;
 const SAFE_SVG_PATH_PATTERN = /^[MmLlHhVvCcSsQqTtAaZz0-9.,+\-\seE]+$/;
+const EVENT_HANDLER_PATTERN = /\bon[a-z]{1,24} ?=/;
+
+function containsUnsafeContent(value: string): boolean {
+  if (value.includes("<") || value.includes(">")) return true;
+  const lower = value.toLowerCase();
+  const compact = lower.replace(/\s+/g, "");
+  if (
+    compact.includes("javascript:") ||
+    compact.includes("data:") ||
+    compact.includes("http:") ||
+    compact.includes("https:") ||
+    compact.includes("url(")
+  ) {
+    return true;
+  }
+  return EVENT_HANDLER_PATTERN.test(lower.replace(/\s+/g, " "));
+}
 
 function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -119,10 +134,10 @@ export function validateOpenBotAvatarInput(
       ],
     };
   }
-  if (UNSAFE_CONTENT_PATTERN.test(rawBody.path) || !SAFE_SVG_PATH_PATTERN.test(rawBody.path)) {
+  if (containsUnsafeContent(rawBody.path) || !SAFE_SVG_PATH_PATTERN.test(rawBody.path)) {
     return { ok: false, errors: ["Avatar body.path contains unsafe or unsupported SVG syntax."] };
   }
-  if (typeof rawDefinition.name === "string" && UNSAFE_CONTENT_PATTERN.test(rawDefinition.name)) {
+  if (typeof rawDefinition.name === "string" && containsUnsafeContent(rawDefinition.name)) {
     return { ok: false, errors: ["Avatar name contains unsafe markup."] };
   }
 
@@ -193,7 +208,7 @@ export function parseOpenBotAvatarJson(
       errors: [`Avatar JSON exceeds the ${OPEN_BOT_AVATAR_MAX_LENGTH}-character limit.`],
     };
   }
-  if (UNSAFE_CONTENT_PATTERN.test(trimmed)) {
+  if (containsUnsafeContent(trimmed)) {
     return { ok: false, errors: ["Avatar JSON contains disallowed markup or external URLs."] };
   }
   let parsed: unknown;
