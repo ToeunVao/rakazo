@@ -11,11 +11,15 @@ import {
   previewPluginInstall,
 } from "@rakazo/adapters";
 import type { Actor, CapabilityInstall, PluginPart } from "@rakazo/contracts";
+import { spaceToolKey } from "@rakazo/contracts";
 import { ClientError, installedPluginParts } from "@rakazo/core";
 import type { Prisma, PrismaClient } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  allowConnectedTool,
   assertNameFreeWhereAvailable,
+  assertOwnsSpacesAllowing,
+  assertToolAllowed,
   isUniqueViolation,
   JsonObject,
   lockOwner,
@@ -391,6 +395,7 @@ export async function installPlugin(
     });
   }
   const servers = parts.includes("connector") ? plugin.mcpServers : [];
+  if (servers.length) await assertToolAllowed(deps.prisma, actor);
   return withPreparedServers(deps, actor, servers, signal, async (prepared) => {
     const source = plugin.source.gitUrl + (plugin.source.subdir ? `#${plugin.source.subdir}` : "");
     const scope = organizationId
@@ -445,6 +450,8 @@ export async function installPlugin(
               } as Prisma.InputJsonValue,
             },
           });
+          if (servers.length)
+            await allowConnectedTool(tx, actor, [spaceToolKey("capability", install.id)]);
           const placed = { ...install, availableIn: [] };
           if (parts.includes("skills")) await addSkills(tx, placed, plugin);
           await addServers(tx, actor, placed, plugin, prepared);
@@ -523,6 +530,13 @@ export async function setPluginParts(
             include: { availableIn: AVAILABILITY_SELECT },
           });
           if (!install) throw new ORPCError("NOT_FOUND", { message: "Plugin is not installed" });
+          // A Space that allows the plugin allows its servers, so new ones need each such owner.
+          if (servers.length) {
+            const key = spaceToolKey("capability", install.id);
+            // The Space's policy lock comes before the tool's, the order a policy save takes them.
+            await allowConnectedTool(tx, actor, [key]);
+            await assertOwnsSpacesAllowing(tx, actor.userId, [key]);
+          }
           const owned = { installId: install.id };
           // The plan above was made from an unlocked read; another change since then invalidates it.
           const config = installConfig(install, "reject");

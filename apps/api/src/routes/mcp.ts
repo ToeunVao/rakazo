@@ -15,13 +15,18 @@ import { ClientError, customMcpServerInput } from "@rakazo/core";
 import type { Prisma } from "@rakazo/db";
 import {
   AVAILABILITY_SELECT,
+  allowConnectedTool,
+  assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
+  assertOwnsSpacesAllowing,
+  assertToolAllowed,
   availableInSpace,
   IsolationError,
   isUniqueViolation,
   lockManagedOrganization,
   lockOwner,
   managedOrganizationId,
+  mcpServerToolKeys,
   OrganizationAdminRequiredError,
   personalOrManagedOrganizationItemIn,
   personalOrOrganizationItemIn,
@@ -41,7 +46,11 @@ import {
   removeMcpDefaultClient,
   saveMcpDefaultClient,
 } from "../integrations/mcp-default-clients.js";
-import { buildMcpUpdateMaterial, legacyMcpArgs } from "../integrations/mcp-material.js";
+import {
+  buildMcpUpdateMaterial,
+  legacyMcpArgs,
+  mcpUpdateMoves,
+} from "../integrations/mcp-material.js";
 import {
   createMcpOAuthClient,
   linkUpdatedOAuthClientRef,
@@ -188,6 +197,7 @@ export function mcpRoutes(ctx: RouterContext) {
     owner: { botIds?: string[]; organization?: boolean } = {},
   ) {
     const { botIds } = owner;
+    await assertToolAllowed(deps.prisma, actor);
     const organizationId = owner.organization
       ? await managedOrganizationId(deps.prisma, actor)
       : undefined;
@@ -209,6 +219,7 @@ export function mcpRoutes(ctx: RouterContext) {
             allBots: !botIds,
             ...(organizationId ? { organizationId } : {}),
           });
+          await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
           // A new server has no assignments, so choosing reopens no cards.
           if (botIds) await chooseMcpServerBots(tx, actor, row.id, botIds);
           return row;
@@ -306,6 +317,7 @@ export function mcpRoutes(ctx: RouterContext) {
         URL.canParse(nextEndpoint)
           ? new URL(existing.endpoint).href !== new URL(nextEndpoint).href
           : existing.endpoint !== nextEndpoint;
+      const commandChanged = existing.command !== ("command" in config ? config.command : null);
       if (endpointChanged && nextEndpoint) {
         await assertMcpRemoteEndpoint(nextEndpoint, deps);
         if (!existing.organizationId)
@@ -324,7 +336,7 @@ export function mcpRoutes(ctx: RouterContext) {
       const built = buildMcpUpdateMaterial(existingMaterial, config, {
         clearOAuth: endpointChanged || oauthClientRefChanged,
         endpointChanged,
-        commandChanged: existing.command !== ("command" in config ? config.command : null),
+        commandChanged,
         clearInlineOAuthClient: linksSavedClient,
       });
       // A malformed credential must not stay attached to a new endpoint.
@@ -332,6 +344,7 @@ export function mcpRoutes(ctx: RouterContext) {
         malformedSecret && endpointChanged && built.action === "keep"
           ? { action: "store", material: {} }
           : built;
+      const moves = mcpUpdateMoves(existing, existingMaterial, config, update, endpointChanged);
       // Without the stored credential, a move or a new one would lose what it keeps; only
       // clearing it can go ahead.
       if (
@@ -369,6 +382,7 @@ export function mcpRoutes(ctx: RouterContext) {
       const written = [stored, newClient?.stored].filter((secret) => secret != null);
       const row = await persistPreparedSecret(deps.prisma, deps.secrets, written, () =>
         deps.prisma.$transaction(async (tx) => {
+          if (moves) await assertOwnsSpacesAllowing(tx, actor.userId, mcpServerToolKeys(existing));
           // Names, saved client, then server: the order availability changes and removals take.
           if (config.slug !== existing.slug && !existing.organizationId)
             await lockOwner(tx, actor.userId, "names:mcpServer");
@@ -526,6 +540,7 @@ export function mcpRoutes(ctx: RouterContext) {
     const server = await deps.prisma.mcpServer.findFirst({
       where: { id: input.serverId, ...personalOrOrganizationItemIn(actor) },
     });
+    if (server) await assertToolAllowed(deps.prisma, actor, mcpServerToolKeys(server));
     if (server?.organizationId && !(await managesServer(actor, server.organizationId))) {
       const { status } = await mcpOAuth.summaryFor(server, actor);
       if (status === "connected") return { status: "already_connected" as const };
@@ -600,11 +615,11 @@ export function mcpRoutes(ctx: RouterContext) {
                 const existing = rows.find(
                   (row) => URL.canParse(row.endpoint!) && new URL(row.endpoint!).href === endpoint,
                 );
-                if (existing) return { row: existing, created: false };
-                return {
-                  row: await insertMcpServer(tx, actor, config, stored, { everywhere: true }),
-                  created: true,
-                };
+                const row =
+                  existing ??
+                  (await insertMcpServer(tx, actor, config, stored, { everywhere: true }));
+                await allowConnectedTool(tx, actor, mcpServerToolKeys(row));
+                return { row, created: !existing };
               }),
           );
           const server = created
@@ -643,6 +658,7 @@ export function mcpRoutes(ctx: RouterContext) {
             where: scopeFor(await managedOrganizationId(deps.prisma, actor)),
           });
           if (!server) throw new IsolationError();
+          await assertMcpServerAllowed(deps.prisma, actor, server.id);
           const oauth = await mcpOAuth.summaryFor(server, actor);
           let healthUpdate: McpServerHealthUpdate;
           if (!deps.mcp) {
@@ -701,6 +717,7 @@ export function mcpRoutes(ctx: RouterContext) {
             },
           });
           if (!server) throw new ClientError("NOT_FOUND", "Resource not found");
+          await assertMcpServerAllowed(deps.prisma, actor, server.id);
           if (await mcpAwaitsOAuth(server, actor, await mcpOAuth.summaryFor(server, actor))) {
             throw new ClientError("CONFLICT", MCP_OAUTH_PENDING_MESSAGE);
           }
@@ -918,6 +935,7 @@ export function mcpRoutes(ctx: RouterContext) {
             ...input,
             spaceId: context.actor.spaceId,
             userId: context.actor.userId,
+            allowServer: (id) => assertMcpServerAllowed(deps.prisma, context.actor, id),
           });
           // A dismissed, deleted or inaccessible card no longer authorizes an assignment.
           // A retry after any other failure finds the server connected and can approve again.
