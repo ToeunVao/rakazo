@@ -16,10 +16,12 @@
   },
   "dependencies": {
     "@rakazo/adapter-kit": "workspace:*",
-    "@rakazo/db": "workspace:*"
+    "@rakazo/contracts": "workspace:*",
+    "@rakazo/core": "workspace:*",
+    "@rakazo/db": "workspace:*",
+    "zod": "4.6.7"
   },
   "devDependencies": {
-    "@rakazo/core": "workspace:*",
     "typescript": "7.0.2",
     "vitest": "5.1.0"
   }

@@ -1180,6 +1180,12 @@ export interface BackgroundJobPayloads {
    */
   "phone_call.recover": { callId: string };
   "history.compact": { threadId: string; userId?: string };
+  "memory.dream": {
+    spaceId: string;
+    scope: "bot" | "user";
+    botId?: string;
+    triggerReason: "nightly" | "emergency_capacity" | "manual" | "eval";
+  };
   /** Retry a failed post-clear purge without relying on deleted thread/run rows. */
   "memory.purge-history": {
     spaceId: string;

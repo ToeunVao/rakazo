@@ -116,6 +116,8 @@ export const ROW_SECURITY_MODELS: ReadonlySet<string> = new Set([
   "PrunedMessageNonce",
   "Event",
   "MemoryDocument",
+  "MemoryEntry",
+  "MemoryDreamRun",
   "MeetingSession",
   "PhoneLine",
   "PhoneCall",

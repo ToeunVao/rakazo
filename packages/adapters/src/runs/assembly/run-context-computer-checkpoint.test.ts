@@ -210,3 +210,21 @@ it("drops a checkpoint that used item tracking once item tracking is turned off"
   const resumed = fixture([tool("browser_act")]);
   expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBeUndefined();
 });
+
+it("restores checkpoint seenMemoryEntryIds and drops unseen hot entries on resume", async () => {
+  const paused = Object.assign(fixture([tool("browser_act")]), { deps: {}, run: {} });
+  paused.state.seenMemoryEntryIds = new Set(["entry-hot-1", "entry-cold-recalled-2"]);
+  await saveTurnCheckpoint(paused, checkpoint("browser_act"));
+  const resumed = fixture([tool("browser_act")]);
+  resumed.state.seenMemoryEntryIds = new Set(["entry-hot-1", "entry-hot-3"]);
+  expect(restoreTurnCheckpointEffects(resumed, saved.blob, model)).toBe(saved.blob);
+  expect([...(resumed.state.seenMemoryEntryIds ?? [])].sort()).toEqual([
+    "entry-cold-recalled-2",
+    "entry-hot-1",
+  ]);
+
+  const older = fixture([tool("browser_act")]);
+  older.state.seenMemoryEntryIds = new Set(["entry-hot-3"]);
+  expect(restoreTurnCheckpointEffects(older, checkpoint("browser_act"), model)).toBeDefined();
+  expect([...(older.state.seenMemoryEntryIds ?? [])]).toEqual([]);
+});

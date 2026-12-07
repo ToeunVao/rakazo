@@ -399,6 +399,7 @@ export function botsRoutes(ctx: RouterContext) {
           instructions: source.instructions,
           notifyOnFinish: source.notifyOnFinish,
           dailyCheckIns: source.dailyCheckIns,
+          memoryReview: source.memoryReview,
           color: source.color,
           avatarSet: resolveBotAvatarSet(source.avatarSet),
           avatarSetPinned: source.avatarSetPinned,
@@ -498,6 +499,7 @@ export function botsRoutes(ctx: RouterContext) {
             botProfileLabelsChanged({ ...input, avatarSet }) ||
             input.expectedSettings !== undefined ||
             input.dailyCheckIns !== undefined ||
+            input.memoryReview !== undefined ||
             input.replyMode !== undefined,
           expectedInstructions: input.expectedInstructions,
           expectedSettings: {
@@ -540,6 +542,7 @@ export function botsRoutes(ctx: RouterContext) {
               ? { crossSpaceCommunication: input.crossSpaceCommunication }
               : {}),
             ...(input.dailyCheckIns !== undefined ? { dailyCheckIns: input.dailyCheckIns } : {}),
+            ...(input.memoryReview !== undefined ? { memoryReview: input.memoryReview } : {}),
             ...(input.fleetManagement !== undefined
               ? { fleetManagement: input.fleetManagement }
               : {}),

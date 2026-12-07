@@ -56,6 +56,7 @@ import {
   settleRetainedConversation,
 } from "../../memory/conversation-memory.js";
 import { retryConversationMemoryPurge } from "../../memory/conversation-memory-cleanup.js";
+import { runMemoryDreaming } from "../../memory/dreaming/index.js";
 import type { MemoryProviderResolver } from "../../memory/memory-provider-factory.js";
 import { settleInboundMessage } from "../../messaging/intake/settle-inbound.js";
 import type { MessagingDelivery } from "../../messaging/messaging-delivery.js";
@@ -64,6 +65,7 @@ import type { ExpoPushProvider } from "../../notifications/expo-push.js";
 import { pollPurchase } from "../../payments/purchase-poll.js";
 import type { PhoneCallService } from "../../phone-calls/phone-call-service.js";
 import { compactHistory } from "../../runtime/context/history-compaction.js";
+import type { CodexLiveCatalog } from "../../runtime/pi/models/pi-codex-catalog.js";
 import { expireRunSecrets } from "../../secrets/run-secrets-expiry.js";
 import { retrySecretCleanup } from "../../secrets/secret-cleanup.js";
 import { deliverTaskCallback } from "../../tasks/task-callbacks.js";
@@ -119,6 +121,9 @@ export function createBackgroundJobHandlers(deps: {
   memoryProviders: MemoryProviderResolver;
   deploymentModelKey?: string;
   deploymentModelConfigured?: boolean;
+  billingEnabled?: boolean;
+  codexCatalog?: CodexLiveCatalog;
+  mcpAllowPrivateEndpoint?: boolean;
   messagingDelivery?: MessagingDelivery;
   teamChat?: TeamChat;
   connectors?: Pick<ConnectorRegistry, "managed">;
@@ -506,6 +511,35 @@ export function createBackgroundJobHandlers(deps: {
         payload.userId,
       );
     }),
+    "memory.dream": async (payload, _execution, attempt) => {
+      await holdForSpaceOf(async () => ({ spaceId: payload.spaceId }));
+      const deferFailureRecord = attempt !== undefined && attempt.number < attempt.max;
+      const result = await runMemoryDreaming(
+        {
+          prisma: deps.prisma,
+          runtime: deps.runtime,
+          jobs: deps.jobs,
+          events: deps.events,
+          secretStore: deps.secretStore,
+          billingEnabled: deps.billingEnabled,
+          deploymentModelKey: deps.deploymentModelKey,
+          deploymentModelConfigured: deps.deploymentModelConfigured,
+          codexCatalog: deps.codexCatalog,
+          mcpAllowPrivateEndpoint: deps.mcpAllowPrivateEndpoint,
+          ...(deps.executor?.resolveModel ? { resolveModel: deps.executor.resolveModel } : {}),
+        },
+        {
+          ...payload,
+          deferFailureRecord,
+          ...(payload.triggerReason === "manual" || payload.triggerReason === "eval"
+            ? { force: true }
+            : {}),
+        },
+      );
+      if (deferFailureRecord && result.outcome === "failed") {
+        throw new Error(result.error);
+      }
+    },
     "memory.purge-history": asOwner(
       async (payload: BackgroundJobPayloads["memory.purge-history"]) => payload,
       async (payload) => retryConversationMemoryPurge(deps, payload),

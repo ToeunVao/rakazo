@@ -80,7 +80,7 @@ import {
 import { bestEffort, SERVICE_NAMES } from "@rakazo/logging";
 import { createRootLogger } from "@rakazo/logging/axiom";
 import { watchEventLoopStalls } from "@rakazo/logging/event-loop";
-import { MarkdownMemoryStore } from "@rakazo/memory";
+import { MarkdownMemoryStore, MemoryEntryStore } from "@rakazo/memory";
 
 const logger = await createRootLogger(SERVICE_NAMES.worker);
 
@@ -234,6 +234,7 @@ async function main() {
     codexCatalog: new CodexCatalogCache(),
     sandbox,
     memory: new MarkdownMemoryStore(prisma),
+    memoryEntries: new MemoryEntryStore(prisma),
     memoryProviders,
     home,
     artifacts,
