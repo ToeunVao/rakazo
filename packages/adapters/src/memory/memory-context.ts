@@ -77,9 +77,9 @@ export async function loadAgentMemoryContextWithState(
       botId,
       today,
       endedBefore,
-      maxBytes: options.maxBytes,
+      now,
     });
-    return snapshot;
+    return buildAgentMemoryPromptFromSnapshot(snapshot, options.maxBytes);
   }
   const stored = await readStoredMemory(memory, botId, context, memberUserId);
   const { today } = options;

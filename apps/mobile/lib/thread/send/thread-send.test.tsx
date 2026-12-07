@@ -63,13 +63,43 @@ const said = (id: string, text: string) => ({
 });
 
 /** The chat's sender with `messages` loaded, a composer holding what replies add to it. */
-async function chat(messages: object[], jumpedMessages?: object[]) {
+async function chat(
+  messages: object[],
+  second?: object[] | { botId?: string; threadId?: string },
+  onScreen?: string,
+) {
+  const jumpedMessages = Array.isArray(second) ? second : undefined;
+  const shown = Array.isArray(second) ? {} : (second ?? {});
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const payloads: unknown[] = [];
   let sender!: Sender;
   let draft = "";
   let attachmentKey = "bot:bot-1";
-  const snapRef = { current: { messages, ...shown } as object };
+  const viewRef = {
+    current: {
+      live: { messages, ...shown } as object,
+      source: "live",
+      expandedHistory: false,
+      jumpedWindow: jumpedMessages
+        ? {
+            threadId: "thread-1",
+            messages: jumpedMessages,
+            olderCursor: null,
+            newerCursor: 2,
+            coveredThroughSeq: 2,
+            probeSeq: 3,
+          }
+        : null,
+    },
+  };
+  const snapRef = {
+    get current() {
+      return viewRef.current.live;
+    },
+    set current(value: object) {
+      viewRef.current.live = value;
+    },
+  };
   const feedback = {
     setError: () => undefined,
     sendAttempt: (payload: unknown) => {
@@ -84,23 +114,7 @@ async function chat(messages: object[], jumpedMessages?: object[]) {
       readOnly: false,
       threadKey: "bot-1",
       history: {
-        viewRef: {
-          current: {
-            live: { messages },
-            source: "live",
-            expandedHistory: false,
-            jumpedWindow: jumpedMessages
-              ? {
-                  threadId: "thread-1",
-                  messages: jumpedMessages,
-                  olderCursor: null,
-                  newerCursor: 2,
-                  coveredThroughSeq: 2,
-                  probeSeq: 3,
-                }
-              : null,
-          },
-        },
+        viewRef,
         pinnedScrollTarget: { current: null },
         jumpScrollTarget: { current: null },
       },

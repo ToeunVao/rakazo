@@ -6,18 +6,18 @@ import {
   SettingsRow,
   SettingsSwitch,
   useStackedSettings,
-} from "../../components/settings/settings-group";
-import { Checkmark } from "../../components/ui/row-accessories";
-import type { BiometricLockTimeout } from "../../lib/auth/biometric-lock";
+} from "../../../components/settings/settings-group";
+import { Checkmark } from "../../../components/ui/row-accessories";
+import type { BiometricLockTimeout } from "../../../lib/auth/biometric-lock";
 import {
   BIOMETRIC_LOCK_TIMEOUTS,
   disableBiometricLock,
   enableBiometricLock,
   setBiometricLockTimeout,
   useBiometricLock,
-} from "../../lib/auth/biometric-lock";
-import { useSideInsets } from "../../lib/layout/side-insets";
-import { native, useThemedStyles } from "../../lib/native/native";
+} from "../../../lib/auth/biometric-lock";
+import { useSideInsets } from "../../../lib/layout/side-insets";
+import { native, useThemedStyles } from "../../../lib/native/native";
 
 export default function SecuritySettings() {
   const { t } = useLingui();

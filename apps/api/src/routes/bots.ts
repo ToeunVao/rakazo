@@ -90,6 +90,7 @@ import { restoreBotAndRoutines, resumeRoutinesAfterRestore } from "../routines/r
 import { changedBotSettings } from "../telemetry/bot-setting-analytics.js";
 import { purgeClearedThreadMemory } from "../threads/thread-memory.js";
 import { loadMessagePage } from "../threads/thread-message-pages.js";
+import { botSecretsRoutes } from "./bot-secret-routes.js";
 import type { RouterContext } from "./context.js";
 import { computerContext, modelSetup, THREAD_MESSAGE_PAGE_SIZE } from "./shared.js";
 
@@ -395,7 +396,9 @@ export function botsRoutes(ctx: RouterContext) {
       duplicate: authed.bots.duplicate.handler(async ({ context, input }) => {
         const source = await repos.getBot(context.actor, input.botId);
         const duplicate = await repos.createBot(context.actor, {
-          name: duplicateBotName(source.name),
+          name: ((label) => (label ? `${label.slice(0, 75)} copy` : ""))(
+            displayName(source.name, ""),
+          ),
           description: source.description,
           instructions: source.instructions,
           notifyOnFinish: source.notifyOnFinish,
@@ -797,7 +800,9 @@ export function botsRoutes(ctx: RouterContext) {
       duplicate: authed.groups.duplicate.handler(async ({ context, input }) => {
         const source = await groupRepos.getGroup(context.actor, input.groupId);
         return groupRepos.createGroup(context.actor, {
-          name: duplicateBotName(source.name),
+          name: ((label) => (label ? `${label.slice(0, 75)} copy` : ""))(
+            displayName(source.name, ""),
+          ),
           botIds: source.members.flatMap((member) => (member.bot ? [member.bot.id] : [])),
         });
       }),
@@ -974,30 +979,6 @@ export function botsRoutes(ctx: RouterContext) {
         return { ok: true as const, removed };
       }),
     },
-    botSecrets: {
-      list: authed.botSecrets.list.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        const rows = await listVaultItems(deps.prisma, deps.secrets, vaultScope(context.actor));
-        return rows.map(botSecretMetadataDto);
-      }),
-      put: authed.botSecrets.put.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        return saveVaultCredential(deps, vaultScope(context.actor), input);
-      }),
-      remove: authed.botSecrets.remove.handler(async ({ context, input }) => {
-        await repos.getBot(context.actor, input.botId);
-        const { removed } = await forgetBotSecret(
-          deps.prisma,
-          vaultScope(context.actor),
-          input.name,
-        );
-        return { ok: true as const, removed };
-      }),
-    },
+    botSecrets: botSecretsRoutes(ctx, { vaultScope, botSecretMetadataDto, saveVaultCredential }),
   };
-}
-
-function duplicateBotName(name: string) {
-  const label = displayName(name, "");
-  return label ? `${label.slice(0, 75)} copy` : "";
 }

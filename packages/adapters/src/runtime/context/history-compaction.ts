@@ -750,7 +750,7 @@ export async function compactHistory(
     let runtimeReportedFailure = false;
     for await (const event of deps.runtime.run(
       {
-        botId: thread.botId,
+        botId,
         threadId,
         runId: chunkRunId,
         usageOperationKind: "compaction",
@@ -758,7 +758,7 @@ export async function compactHistory(
           await recordUsage(deps.prisma, event, {
             spaceId: thread.spaceId,
             userId,
-            botId: thread.botId!,
+            botId,
             operationId: chunkRunId,
             operationKind: "compaction",
           });
@@ -784,7 +784,7 @@ export async function compactHistory(
         await recordUsage(deps.prisma, event, {
           spaceId: thread.spaceId,
           userId,
-          botId: thread.botId,
+          botId,
           operationId: chunkRunId,
           operationKind: "compaction",
         });

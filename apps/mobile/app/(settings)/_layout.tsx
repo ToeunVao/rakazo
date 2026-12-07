@@ -73,7 +73,7 @@ export default function SettingsLayout() {
         }}
       />
       <Stack.Screen
-        name="security"
+        name="security/index"
         options={{
           ...glassHeaderOptions(t`Security`),
           contentStyle: { backgroundColor: native.groupedPage },

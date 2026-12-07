@@ -55,6 +55,7 @@ function makeRoutine(overrides: Partial<Routine> & { id: string; botId: string }
     endsAt: null,
     createdAt: "2026-12-01T00:00:00.000Z",
     ...overrides,
+    eventFilters: overrides.eventFilters ?? {},
   };
 }
 

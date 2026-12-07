@@ -211,8 +211,8 @@ export function useThreadSend({
     // The chat on screen when the person pressed send; a switch between shared and private
     // chats while the send is prepared stops it rather than sending into the other chat.
     const shownThreadId = () =>
-      initialBotTarget && history.snapRef.current?.botId === initialBotTarget
-        ? history.snapRef.current.threadId
+      initialBotTarget && history.viewRef.current?.live.botId === initialBotTarget
+        ? history.viewRef.current.live.threadId
         : initialBotTarget
           ? shownThreadIdRef.current
           : undefined;

@@ -2373,6 +2373,8 @@ model MemoryDreamRun {
   @@index([spaceId, userId])
   @@index([botId])
   @@map("memory_dream_runs")
+}
+
 /// A member's private memory with a private bot: never shown to other members.
 model MemberMemoryDocument {
   id           String                 @id @default(cuid())

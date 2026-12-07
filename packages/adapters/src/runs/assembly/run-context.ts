@@ -590,12 +590,9 @@ export async function saveTurnCheckpoint(
   const saved = JSON.parse(checkpoint);
   saved.effectOccurrences = effects.occurrences;
   saved.ownInstructionsBaseline = ctx.state.ownInstructionsBaseline;
-  if (ctx.state.resultOrigins)
-    saved.resultOrigins = [...ctx.state.resultOrigins].map(([id, origins]) => [id, [...origins]]);
   if (ctx.state.seenMemoryEntryIds) {
     saved.seenMemoryEntryIds = [...ctx.state.seenMemoryEntryIds];
   }
-  saved.markedOutsideContent = ctx.state.markedOutsideContent === true;
   if (reply) saved.reply = reply;
   if (ctx.tools.routineItems) saved.routineItemsEnabled = true;
   if (ctx.state.routineItemNotes) saved.routineItemNotes = ctx.state.routineItemNotes;
@@ -721,17 +718,11 @@ export function restoreTurnCheckpointEffects(
     // baseline must match it, not the current row. Checkpoints without one (older saves)
     // leave it undefined, which refuses own instruction writes in this attempt.
     ctx.state.ownInstructionsBaseline = saved.ownInstructionsBaseline;
-    if (saved.resultOrigins)
-      ctx.state.resultOrigins = new Map(
-        saved.resultOrigins.map(([id, origins]) => [String(id), new Set(origins.map(String))]),
-      );
     // The restored system prompt carries the memory snapshot it was built from, not newly
     // loaded hot entries. Checkpoints without a saved list fail closed so edits require search.
     ctx.state.seenMemoryEntryIds = Array.isArray(saved.seenMemoryEntryIds)
       ? new Set(saved.seenMemoryEntryIds.map(String))
       : new Set();
-    // A checkpoint that predates the flag cannot say, so it counts.
-    ctx.state.markedOutsideContent = saved.markedOutsideContent !== false;
     restoreReply(ctx.state.reply, saved.reply, ctx.runId);
     if (ctx.tools.routineItems) {
       ctx.state.routineItemNotes = routineItemNotes.safeParse(saved.routineItemNotes).data;

@@ -10,8 +10,8 @@ import {
   memoryProviderDescriptors,
   readAgentMemory,
   resolveMemoryEntryStore,
-  userMemoryDate,
   reviewMemorySuggestion,
+  userMemoryDate,
 } from "@rakazo/adapters";
 import type { Actor, SettingsScope } from "@rakazo/contracts";
 import { isDeletableMemoryDocument, MEMORY_INDEX_PATH } from "@rakazo/contracts";
@@ -139,6 +139,7 @@ export function memoryRoutes(ctx: RouterContext) {
         if (input.scope === "member") {
           if (!input.botId) throw new ClientError("BAD_REQUEST", "Private memory needs its bot");
           return listMemberMemory(context.actor, input.botId);
+        }
         const memoryEntries = resolveMemoryEntryStore(deps);
         if (memoryEntries) {
           if (input.scope !== "user" && input.botId) {
@@ -175,7 +176,7 @@ export function memoryRoutes(ctx: RouterContext) {
       }),
       budget: authed.memory.budget.handler(async ({ context, input }) => {
         const bot = await repos.getBot(context.actor, input.botId);
-                const memoryEntries = resolveMemoryEntryStore(deps);
+        const memoryEntries = resolveMemoryEntryStore(deps);
         if (memoryEntries && !isPrivateBot(bot)) {
           const now = new Date();
           const today = await userMemoryDate(deps.prisma, context.actor.userId, now);
@@ -232,7 +233,7 @@ export function memoryRoutes(ctx: RouterContext) {
         let responseContent = updated.content;
         let responseRevision = updated.revision;
         const memoryEntries = resolveMemoryEntryStore(deps);
-        if (memoryEntries) {
+        if (memoryEntries && doc.scope !== "member") {
           await bestEffort(
             "sync memory document entries",
             (async () => {
@@ -243,8 +244,8 @@ export function memoryRoutes(ctx: RouterContext) {
               updatedAt = refreshed?.updatedAt ?? updatedAt;
               await memoryEntries.syncDocumentToEntries({
                 id: updated.id,
-                spaceId: doc.spaceId,
-                userId: doc.userId,
+                spaceId: context.actor.spaceId,
+                userId: context.actor.userId,
                 botId: doc.botId,
                 scope: doc.scope,
                 path: updated.path,
@@ -280,9 +281,8 @@ export function memoryRoutes(ctx: RouterContext) {
             message: `${doc.path} cannot be deleted; edit its content instead.`,
           });
         }
-        const memoryEntries = resolveMemoryEntryStore(deps);
-        if (memoryEntries) {
-          await memoryEntries.removeDocumentWithEntries({
+        await deps.memory.remove(
+          {
             id: doc.id,
             scope: doc.scope,
             botId: doc.botId ?? undefined,

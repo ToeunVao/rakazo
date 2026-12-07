@@ -19,8 +19,8 @@ import {
   assertMcpServerAllowed,
   assertNameFreeWhereAvailable,
   assertOwnsSpacesAllowing,
-  assertToolAllowed,
   assertThreadVisible,
+  assertToolAllowed,
   availableInSpace,
   IsolationError,
   isUniqueViolation,
@@ -43,24 +43,15 @@ import {
   revertConnectedMcpApprovals,
 } from "../integrations/mcp-approval.js";
 import {
-  getMcpDefaultClients,
-  removeMcpDefaultClient,
-  saveMcpDefaultClient,
-} from "../integrations/mcp-default-clients.js";
-import {
   buildMcpUpdateMaterial,
   legacyMcpArgs,
   mcpUpdateMoves,
 } from "../integrations/mcp-material.js";
 import {
-  createMcpOAuthClient,
   linkUpdatedOAuthClientRef,
-  listMcpOAuthClients,
   prepareMcpOAuthClient,
-  removeMcpOAuthClient,
   resolveUpdatedOAuthClientRef,
   SAVED_CLIENT_PERSONAL_ONLY,
-  updateMcpOAuthClient,
   withNewMcpOAuthClient,
 } from "../integrations/mcp-oauth-clients.js";
 import {
@@ -77,6 +68,7 @@ import {
 } from "../integrations/mcp-servers.js";
 import { serverAvailability } from "../spaces/name-claims.js";
 import type { RouterContext } from "./context.js";
+import { mcpClientRoutes } from "./mcp-client-routes.js";
 import { mcpServerAccountRoutes } from "./mcp-server-accounts.js";
 import { computerContext } from "./shared.js";
 
@@ -995,31 +987,7 @@ export function mcpRoutes(ctx: RouterContext) {
           return { ok: true as const };
         }),
       },
-      oauthClients: {
-        list: authed.mcp.oauthClients.list.handler(({ context }) =>
-          listMcpOAuthClients(deps, context.actor),
-        ),
-        create: authed.mcp.oauthClients.create.handler(({ context, input }) =>
-          createMcpOAuthClient(deps, context.actor, input),
-        ),
-        update: authed.mcp.oauthClients.update.handler(({ context, input }) =>
-          updateMcpOAuthClient(deps, context.actor, input),
-        ),
-        remove: authed.mcp.oauthClients.remove.handler(({ context, input }) =>
-          removeMcpOAuthClient(deps, context.actor, input.id),
-        ),
-      },
-      defaultClients: {
-        get: authed.mcp.defaultClients.get.handler(({ context }) =>
-          getMcpDefaultClients(defaultClientDeps, context.actor),
-        ),
-        save: authed.mcp.defaultClients.save.handler(({ context, input }) =>
-          saveMcpDefaultClient(defaultClientDeps, context.actor, input),
-        ),
-        remove: authed.mcp.defaultClients.remove.handler(({ context, input }) =>
-          removeMcpDefaultClient(defaultClientDeps, context.actor, input.issuer),
-        ),
-      },
+      ...mcpClientRoutes(ctx, defaultClientDeps),
     },
   };
 }
