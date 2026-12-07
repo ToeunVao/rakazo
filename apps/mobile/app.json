@@ -119,11 +119,14 @@
       "expo-apple-authentication"
     ],
     "locales": {
+      "ar": "./locales/ar.json",
       "de": "./locales/de.json",
       "es": "./locales/es.json",
       "fr": "./locales/fr.json",
       "he": "./locales/he.json",
       "hi": "./locales/hi.json",
+      "id": "./locales/id.json",
+      "it": "./locales/it.json",
       "ja": "./locales/ja.json",
       "km": "./locales/km.json",
       "ko": "./locales/ko.json",
@@ -133,6 +136,7 @@
       "ru": "./locales/ru.json",
       "th": "./locales/th.json",
       "tr": "./locales/tr.json",
+      "uk": "./locales/uk.json",
       "vi": "./locales/vi.json",
       "zh-Hans": "./locales/zh-Hans.json",
       "zh-Hant": "./locales/zh-Hant.json"

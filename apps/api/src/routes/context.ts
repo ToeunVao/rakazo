@@ -27,6 +27,8 @@ import {
   kickModelCredentialRefresh,
   listAvailablePiCatalog,
   McpOAuthBroker,
+  McpOAuthDefaultClientSettings,
+  memberHoldsUnspentCreditGrant,
   modelCredentialAuthKindsForSpace,
   modelCreditOfferings,
   modelProviderAllowed,
@@ -56,7 +58,13 @@ import {
   modelSupportsRole,
   OPENAI_COMPATIBLE_PROVIDER_ID,
 } from "@rakazo/contracts";
-import { createGroupRepos, createRepos, recordSecurityEvent, runAsTenant } from "@rakazo/db";
+import {
+  assertSpaceNotPaused,
+  createGroupRepos,
+  createRepos,
+  recordSecurityEvent,
+  runAsTenant,
+} from "@rakazo/db";
 import { bestEffort } from "@rakazo/logging";
 import { procedureSecurityEvent } from "../auth/security-audit.js";
 import { createAgentImportServices } from "../bots/agent-import-services.js";
@@ -123,6 +131,8 @@ export function createRouterContext(deps: RouterDeps) {
     jobs: deps.jobs,
   };
   const mcpOAuth = deps.mcpOAuth ?? new McpOAuthBroker(deps.prisma, deps.secrets);
+  const mcpOAuthDefaults =
+    deps.mcpOAuthDefaults ?? new McpOAuthDefaultClientSettings(deps.prisma, deps.secrets);
   const {
     mcpAwaitsOAuth,
     probeMcpServer,
@@ -335,6 +345,9 @@ export function createRouterContext(deps: RouterDeps) {
           ? deploymentModelRole(role, {
               settings,
               deployment: { provider: deps.env.defaultProvider, model: deps.env.defaultModel },
+              unspentCreditGrant:
+                deps.billing?.modelCreditsEnabled === true &&
+                (await memberHoldsUnspentCreditGrant(deps.prisma, actor)),
             }).primary
           : null,
       };
@@ -626,9 +639,11 @@ export function createRouterContext(deps: RouterDeps) {
   });
   const agentSkills = createAgentSkillsService(deps.prisma, deps.events);
 
-  const signedIn = os.middleware(async ({ context, next }) => {
+  const signedIn = os.middleware(async ({ context, next, path }) => {
     const actor = context.actor;
     if (!actor) throw new ORPCError("UNAUTHORIZED");
+    // Listing their Spaces stays open, so a member can switch out of a paused one.
+    if (path.join(".") !== "spaces.list") await assertSpaceNotPaused(deps.prisma, actor.spaceId);
     return asTenant(actor, () => next({ context: { ...context, actor } }));
   });
 
@@ -668,6 +683,7 @@ export function createRouterContext(deps: RouterDeps) {
     repos,
     onboardingDeps,
     mcpOAuth,
+    mcpOAuthDefaults,
     mcpAwaitsOAuth,
     probeMcpServer,
     beginMcpProbe,

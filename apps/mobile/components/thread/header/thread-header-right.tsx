@@ -1,9 +1,10 @@
 import { t } from "@lingui/core/macro";
 import type { ImperativeRouter, NativeStackNavigationOptions } from "expo-router";
-import { Pressable } from "react-native";
+import { Pressable, View } from "react-native";
 import { iosAtLeast } from "../../../lib/native/native-controls";
 import { GlassIconButton } from "../../native/glass-icon-button";
 import { NativeSymbol } from "../../native/native-symbol";
+import { trailingHeaderOptions } from "../../native/sheet-header";
 
 export function openInvite(router: ImperativeRouter) {
   router.push("/invite");
@@ -11,9 +12,7 @@ export function openInvite(router: ImperativeRouter) {
 
 /**
  * A chat header's right side: the group's settings button in a group, or the circular horizontal
- * three-dot Bot Settings button in an individual bot chat. The chat route declares it when the
- * screen is created, so the title is centred against it from the first frame; both use this one
- * builder so the item never changes shape.
+ * three-dot Bot Settings button in an individual bot chat, alongside pins/restore actions.
  */
 export function threadHeaderRight({
   inGroup,
@@ -22,6 +21,8 @@ export function threadHeaderRight({
   onGroupSettings,
   onBotSettings,
   onInvite,
+  onShowPins,
+  restore,
 }: {
   inGroup: boolean;
   readOnly: boolean;
@@ -29,55 +30,82 @@ export function threadHeaderRight({
   onGroupSettings: () => void;
   /** Opens the full Bot Settings dashboard directly for the current bot. */
   onBotSettings?: () => void;
-  /** Opens the invite sheet when no bot settings target is present. */
   onInvite?: () => void;
+  onShowPins?: () => void;
+  restore?: { onPress: () => void; pending?: boolean };
 }): NativeStackNavigationOptions {
   const isBotSettings = !inGroup && Boolean(onBotSettings);
-  const label = inGroup ? t`Group settings` : isBotSettings ? t`Bot settings` : t`Invite a friend`;
-  const onPress = inGroup ? onGroupSettings : (onBotSettings ?? onInvite);
-  // Undefined, not an empty list, so an older iOS header keeps a Restore button set elsewhere.
-  if (readOnly || !onPress) return { headerRight: undefined, unstable_headerRightItems: undefined };
-  const iosIcon = inGroup ? "gearshape" : isBotSettings ? "ellipsis" : "gift";
-  const androidIcon = inGroup
-    ? "settings-outline"
-    : isBotSettings
-      ? "ellipsis-horizontal"
-      : "gift-outline";
+  const onChatAction = readOnly ? undefined : inGroup ? onGroupSettings : (onBotSettings ?? onInvite);
+  const chatAction = onChatAction
+    ? ({
+        title: inGroup ? t`Group settings` : isBotSettings ? t`Bot settings` : t`Invite a friend`,
+        ios: inGroup ? "gearshape" : isBotSettings ? "ellipsis" : "gift",
+        android: inGroup ? "settings-outline" : isBotSettings ? "ellipsis-horizontal" : "gift-outline",
+        onPress: onChatAction,
+        isBotSettings,
+      } as const)
+    : null;
+  const pinsAction = onShowPins
+    ? ({
+        title: t`Pinned messages`,
+        ios: "pin",
+        android: "pin-outline",
+        onPress: onShowPins,
+        isBotSettings: false,
+      } as const)
+    : null;
+  const actions = [chatAction, pinsAction].filter((action) => action !== null);
+  const restoreOptions = restore
+    ? trailingHeaderOptions(t`Restore`, restore.onPress, restore.pending)
+    : undefined;
+  if (!actions.length) {
+    return restoreOptions ?? { headerRight: undefined, unstable_headerRightItems: undefined };
+  }
   return {
-    ...(iosAtLeast(26)
-      ? {
-          unstable_headerRightItems: () => [
-            {
-              type: "button" as const,
-              label,
-              accessibilityLabel: label,
-              icon: { type: "sfSymbol" as const, name: iosIcon },
-              onPress,
-            },
-          ],
-        }
-      : { unstable_headerRightItems: undefined }),
-    headerRight: () =>
-      isBotSettings ? (
-        <GlassIconButton
-          testID="chat-header-bot-settings"
-          accessibilityLabel={label}
-          ios={iosIcon}
-          android={androidIcon}
-          size={40}
-          iconSize={20}
-          color={color}
-          onPress={onPress}
-        />
-      ) : (
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={label}
-          hitSlop={8}
-          onPress={onPress}
-        >
-          <NativeSymbol ios={iosIcon} android={androidIcon} size={21} color={color} />
-        </Pressable>
-      ),
+    unstable_headerRightItems: iosAtLeast(26)
+      ? () => [
+          ...(restoreOptions?.unstable_headerRightItems?.() ?? []),
+          ...actions.map(
+            ({ title, ios, onPress }) =>
+              ({
+                type: "button",
+                label: title,
+                accessibilityLabel: title,
+                icon: { type: "sfSymbol", name: ios },
+                onPress,
+              }) as const,
+          ),
+        ]
+      : undefined,
+    headerRight: () => (
+      <View style={{ flexDirection: "row", alignItems: "center", gap: 16 }}>
+        {actions.toReversed().map(({ title, ios, android, onPress, isBotSettings: botBtn }) =>
+          botBtn ? (
+            <GlassIconButton
+              key={ios}
+              testID="chat-header-bot-settings"
+              accessibilityLabel={title}
+              ios={ios}
+              android={android}
+              size={40}
+              iconSize={20}
+              color={color}
+              onPress={onPress}
+            />
+          ) : (
+            <Pressable
+              key={ios}
+              accessibilityRole="button"
+              accessibilityLabel={title}
+              hitSlop={8}
+              onPress={onPress}
+            >
+              <NativeSymbol ios={ios} android={android} size={21} color={color} />
+            </Pressable>
+          ),
+        )}
+        {restoreOptions?.headerRight?.()}
+      </View>
+    ),
   };
 }
