@@ -267,15 +267,17 @@ export function BotOverviewStats({
   );
 }
 
-/** Organized navigation rows for Bot configuration (Skills, Memory, Integrations, Computer, Files). */
+/** Organized navigation rows for Bot configuration (Avatar Studio, Skills, Memory, Integrations, Computer, Files). */
 export function BotConfigurationLinks({
   botId,
   botName,
   computer,
+  onOpenAvatarStudio,
 }: {
   botId: string;
   botName: string;
   computer: ComputerStatus | null;
+  onOpenAvatarStudio?: () => void;
 }) {
   const { t } = useLingui();
   const router = useRouter();
@@ -283,6 +285,21 @@ export function BotConfigurationLinks({
 
   return (
     <SettingsGroup label={t`Bot configuration`}>
+      {onOpenAvatarStudio ? (
+        <SettingsRow
+          accessibilityRole="button"
+          chevron="right"
+          title={t`Avatar Studio`}
+          leading={
+            <NativeSymbol
+              ios="face.smiling"
+              android="happy-outline"
+              color={tokens.mutedForeground}
+            />
+          }
+          onPress={onOpenAvatarStudio}
+        />
+      ) : null}
       <SettingsRow
         accessibilityRole="button"
         chevron="right"

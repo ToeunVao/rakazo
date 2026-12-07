@@ -900,6 +900,7 @@ it.each([false, true])(
         "Artifacts",
         "Pages shared with you",
         "General",
+        "Security",
         "Models",
         "Approvals",
         "Vault",

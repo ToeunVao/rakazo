@@ -23,6 +23,7 @@ test("server admins can open the admin tools from one page", async ({ page }, te
     await expect(page.getByRole("heading", { name: "Admin" })).toBeVisible();
     await captureScreenshot(page, testInfo, `admin-home-${theme}`);
   }
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("an admin can retry a failed access check", async ({ page }) => {
@@ -37,6 +38,7 @@ test("an admin can retry a failed access check", async ({ page }) => {
   online = true;
   await retry.click();
   await expect(page.getByRole("link", { name: "Free access" })).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
 
 test("an admin can retry a failed access check on server defaults", async ({ page }) => {
@@ -52,4 +54,5 @@ test("an admin can retry a failed access check on server defaults", async ({ pag
   await retry.click();
   await expect(retry).toHaveCount(0);
   await expect(page).toHaveURL(/\/admin\/defaults$/);
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });

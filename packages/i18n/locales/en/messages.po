@@ -14309,3 +14309,138 @@ msgstr "Delete bot"
 
 msgid "Online"
 msgstr "Online"
+
+msgid "Your Bot"
+msgstr "Your Bot"
+
+msgid "Open Bot Avatar"
+msgstr "Open Bot Avatar"
+
+msgid "Preview expression"
+msgstr "Preview expression"
+
+msgid "Idle"
+msgstr "Idle"
+
+msgid "Waiting"
+msgstr "Waiting"
+
+msgid "Body style"
+msgstr "Body style"
+
+msgid "Body color"
+msgstr "Body color"
+
+msgid "Eye color"
+msgstr "Eye color"
+
+msgid "Material"
+msgstr "Material"
+
+msgid "Flat"
+msgstr "Flat"
+
+msgid "Glass"
+msgstr "Glass"
+
+msgid "Fluffy"
+msgstr "Fluffy"
+
+msgid "Eye size"
+msgstr "Eye size"
+
+msgid "Eye spacing"
+msgstr "Eye spacing"
+
+msgid "Body depth"
+msgstr "Body depth"
+
+msgid "Eyes must stay inside the avatar body."
+msgstr "Eyes must stay inside the avatar body."
+
+msgid "Invalid avatar JSON."
+msgstr "Invalid avatar JSON."
+
+msgid "Import custom avatar JSON"
+msgstr "Import custom avatar JSON"
+
+msgid "Apply JSON"
+msgstr "Apply JSON"
+
+msgid "Generate avatar with AI"
+msgstr "Generate avatar with AI"
+
+msgid "Describe your bot avatar (e.g. a playful coffee mug)"
+msgstr "Describe your bot avatar (e.g. a playful coffee mug)"
+
+msgid "Share AI avatar prompt"
+msgstr "Share AI avatar prompt"
+
+msgid "Export avatar JSON"
+msgstr "Export avatar JSON"
+
+msgid "Sunset"
+msgstr "Sunset"
+
+msgid "Ocean"
+msgstr "Ocean"
+
+msgid "Galaxy"
+msgstr "Galaxy"
+
+msgid "Forest"
+msgstr "Forest"
+
+msgid "Fire"
+msgstr "Fire"
+
+msgid "Sakura"
+msgstr "Sakura"
+
+msgid "App lock"
+msgstr "App lock"
+
+msgid "Face ID"
+msgstr "Face ID"
+
+msgid "Biometric unlock"
+msgstr "Biometric unlock"
+
+msgid "Require authentication"
+msgstr "Require authentication"
+
+msgid "Immediately"
+msgstr "Immediately"
+
+msgid "After 1 minute"
+msgstr "After 1 minute"
+
+msgid "After 5 minutes"
+msgstr "After 5 minutes"
+
+msgid "After 15 minutes"
+msgstr "After 15 minutes"
+
+msgid "After 30 minutes"
+msgstr "After 30 minutes"
+
+msgid "Never"
+msgstr "Never"
+
+msgid "Enable Face ID for SEDA Bot"
+msgstr "Enable Face ID for SEDA Bot"
+
+msgid "Enable biometric unlock for SEDA Bot"
+msgstr "Enable biometric unlock for SEDA Bot"
+
+msgid "Could not enable biometric unlock"
+msgstr "Could not enable biometric unlock"
+
+msgid "Protect SEDA Bot on this device without interrupting short app switches."
+msgstr "Protect SEDA Bot on this device without interrupting short app switches."
+
+msgid "Biometric authentication is not set up on this device."
+msgstr "Biometric authentication is not set up on this device."
+
+msgid "Choose how long SEDA Bot can stay in the background before locking."
+msgstr "Choose how long SEDA Bot can stay in the background before locking."

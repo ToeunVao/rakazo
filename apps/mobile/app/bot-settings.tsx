@@ -27,9 +27,9 @@ import type { Voice } from "expo-speech";
 import type { Dispatch, SetStateAction } from "react";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import type { ScrollViewInstance } from "react-native";
-import { Alert, Modal, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { Alert, Pressable, ScrollView, Share, StyleSheet, Text, View } from "react-native";
+import { AvatarStudioModal } from "../components/bots/avatar-studio-modal";
 import { BotContextCards } from "../components/bots/bot-context-cards";
-import { BotLookPicker } from "../components/bots/bot-look-picker";
 import {
   BotActivityLinks,
   BotConfigurationLinks,
@@ -549,6 +549,7 @@ function BotSettings() {
               botId={botId}
               botName={botDisplayName}
               computer={dashboard.computer}
+              onOpenAvatarStudio={() => setAvatarOpen(true)}
             />
             <BotActivityLinks
               botId={botId}
@@ -847,52 +848,19 @@ function BotSettings() {
           />
         ) : null}
       </ScrollView>
-      {avatarOpen ? (
-        <Modal
+      {bot ? (
+        <AvatarStudioModal
           visible={avatarOpen}
-          animationType="slide"
-          presentationStyle="pageSheet"
-          onRequestClose={() => setAvatarOpen(false)}
-        >
-          <ScrollView
-            contentContainerStyle={{ padding: 24, gap: 16 }}
-            style={{ backgroundColor: tokens.background }}
-          >
-            <NativeActionButton label={t`Done`} onPress={() => setAvatarOpen(false)} />
-            {bot && botLookState(color).photo ? (
-              <Pressable
-                accessibilityRole="button"
-                onPress={() => setColor(botLookState(bot.color).color)}
-                style={{ marginTop: 12 }}
-              >
-                <Text style={{ color: tokens.mutedForeground, fontSize: 15 }}>
-                  {t`Remove photo`}
-                </Text>
-              </Pressable>
-            ) : null}
-            <MenuPicker
-              label={t`Icon set`}
-              choices={[
-                { key: "organic", label: t`Original` },
-                { key: "rakazo", label: t`Geometric` },
-              ]}
-              value={avatarSet}
-              onChange={(next) => {
-                setAvatarSet(resolveBotAvatarSet(next));
-                setColor((current) => botLookState(current).color);
-              }}
-              plain
-            />
-            {bot ? (
-              <BotLookPicker
-                value={color}
-                identity={bot.id}
-                avatarSet={avatarSet}
-                onChange={(next) => setColor(next)}
-              />
-            ) : null}
-          </ScrollView>
-        </Modal>
+          botName={botDisplayName}
+          identity={bot.id}
+          initialColor={color}
+          initialAvatarSet={avatarSet}
+          onClose={() => setAvatarOpen(false)}
+          onApply={(next) => {
+            setColor(next.color);
+            setAvatarSet(next.avatarSet);
+          }}
+        />
       ) : null}
     </>
   );

@@ -53,10 +53,14 @@ vi.mock("expo-router", () => ({
   useLocalSearchParams: () => params.current,
   useRouter: () => router,
 }));
+vi.mock("../../components/bots/avatar-studio-modal", () => ({
+  AvatarStudioModal: () => null,
+}));
 vi.mock("react-native", () => {
   const View = ({ children }: { children?: ReactNode }) => <div>{children}</div>;
   return {
     BackHandler: { addEventListener: () => ({ remove: () => undefined }) },
+    Pressable: View,
     View,
     ScrollView: View,
     AccessibilityInfo: { announceForAccessibility: announce },

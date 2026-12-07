@@ -217,6 +217,7 @@
     "hast-util-to-text": "4.0.3",
     "json5": "2.2.3",
     "mdast-util-to-hast": "13.2.1",
+    "open-bot-avatar": "0.5.2",
     "remark-gfm": "4.0.1",
     "remark-parse": "11.0.0",
     "tldts": "7.4.19",

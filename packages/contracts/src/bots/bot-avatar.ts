@@ -1,4 +1,6 @@
 import * as z from "zod";
+import type { OpenBotAvatarConfig } from "./open-bot-avatar.js";
+import { decodeOpenBotAvatarValue, isOpenBotAvatarValue } from "./open-bot-avatar.js";
 
 /** Per-bot set. Missing values belong to the original renderer. */
 export const BotAvatarSetSchema = z.enum(["organic", "rakazo"]);
@@ -100,6 +102,7 @@ const DATA_IMAGE = /^data:image\/(?:png|jpeg|webp|gif);base64,[A-Za-z0-9+/]+={0,
 
 export type ParsedBotAvatar =
   | { kind: "image"; imageUrl: string }
+  | { kind: "open-bot-avatar"; config: OpenBotAvatarConfig; color: string }
   | { kind: "shape"; color: string; shapeIndex: number }
   | { kind: "color"; color: string }
   | { kind: "other"; raw: string };
@@ -107,6 +110,10 @@ export type ParsedBotAvatar =
 export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
   if (raw.startsWith("data:image/")) {
     return { kind: "image", imageUrl: raw };
+  }
+  const openBotAvatar = decodeOpenBotAvatarValue(raw);
+  if (openBotAvatar) {
+    return { kind: "open-bot-avatar", config: openBotAvatar, color: openBotAvatar.color };
   }
   if (raw.includes("::shape_")) {
     const parts = raw.split("::shape_");
@@ -120,10 +127,15 @@ export function parseBotAvatarValue(raw: string): ParsedBotAvatar {
   return { kind: "other", raw };
 }
 
-/** True for values we persist on `bots.color` (hex, encoded shape, or data image). */
+/** True for values we persist on `bots.color` (hex, encoded shape, data image, or validated oba1: avatar). */
 export function isBotAvatarValue(raw: string): boolean {
   if (!raw || raw.length > BOT_AVATAR_VALUE_MAX_LENGTH) return false;
-  return HEX_COLOR.test(raw) || SHAPE_SUFFIX.test(raw) || DATA_IMAGE.test(raw);
+  return (
+    HEX_COLOR.test(raw) ||
+    SHAPE_SUFFIX.test(raw) ||
+    DATA_IMAGE.test(raw) ||
+    isOpenBotAvatarValue(raw)
+  );
 }
 
 export const BotAvatarValueSchema = z

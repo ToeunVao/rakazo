@@ -1,5 +1,5 @@
-import type { BotAvatarSet } from "@rakazo/contracts";
-import { BOT_COLORS, parseBotAvatarValue } from "@rakazo/contracts";
+import type { BotAvatarSet, OpenBotAvatarConfig } from "@rakazo/contracts";
+import { BOT_COLORS, encodeOpenBotAvatarValue, parseBotAvatarValue } from "@rakazo/contracts";
 import {
   ORGANIC_AVATAR_HEART_FAMILY,
   ORGANIC_AVATAR_LOOKS,
@@ -43,6 +43,9 @@ export function newBotLookInput(
   avatarSet: BotAvatarSet,
   look: NewBotLook,
 ): { color: string; id?: string; avatarFamily?: number } {
+  if (parseBotAvatarValue(look.color).kind === "open-bot-avatar") {
+    return { color: look.color, id: look.id };
+  }
   // The logo has no studio shapes, so a shape picked before the set was known is dropped.
   if (avatarSet === "rakazo") return { color: botLookState(look.color).color, id: look.id };
   // A studio shape replaces the organic body, so the family would mean nothing.
@@ -54,9 +57,10 @@ export function newBotLookInput(
 export interface BotLookState {
   photo: boolean;
   shapeIndex: number | null;
+  openBotAvatar?: OpenBotAvatarConfig;
   /** The palette color; a bot saved with a color's earlier, deeper value still selects it. */
   color: string;
-  /** Neither a photo nor a studio shape: the bot's own body. */
+  /** Neither a photo, studio shape, nor Open Bot Avatar: the bot's own body. */
   defaultLook: boolean;
 }
 
@@ -64,13 +68,17 @@ export function botLookState(value: string): BotLookState {
   const parsed = parseBotAvatarValue(value);
   const photo = parsed.kind === "image";
   const shapeIndex = parsed.kind === "shape" ? parsed.shapeIndex : null;
+  const openBotAvatar = parsed.kind === "open-bot-avatar" ? parsed.config : undefined;
   const stored =
-    parsed.kind === "color" || parsed.kind === "shape" ? parsed.color : DEFAULT_BOT_AVATAR_COLOR;
+    parsed.kind === "color" || parsed.kind === "shape" || parsed.kind === "open-bot-avatar"
+      ? parsed.color
+      : DEFAULT_BOT_AVATAR_COLOR;
   return {
     photo,
     shapeIndex,
-    color: resolvePersonaColorDef("preview", stored).hex,
-    defaultLook: !photo && shapeIndex === null,
+    ...(openBotAvatar ? { openBotAvatar } : {}),
+    color: openBotAvatar ? openBotAvatar.color : resolvePersonaColorDef("preview", stored).hex,
+    defaultLook: !photo && shapeIndex === null && !openBotAvatar,
   };
 }
 
@@ -78,8 +86,9 @@ export function botLookWithShape(color: string, shapeIndex: number): string {
   return `${color}::shape_${shapeIndex}`;
 }
 
-/** Keeps a chosen shape when the color changes; a photo is replaced by the color. */
+/** Keeps a chosen shape or Open Bot Avatar when the color changes; a photo is replaced by the color. */
 export function botLookWithColor(value: string, color: string): string {
-  const { shapeIndex } = botLookState(value);
+  const { shapeIndex, openBotAvatar } = botLookState(value);
+  if (openBotAvatar) return encodeOpenBotAvatarValue({ ...openBotAvatar, color });
   return shapeIndex === null ? color : botLookWithShape(color, shapeIndex);
 }

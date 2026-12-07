@@ -952,3 +952,153 @@ msgstr "លុបបូត"
 
 msgid "Online"
 msgstr "អនឡាញ"
+
+msgid "Avatar Studio"
+msgstr "ស្ទូឌីយោរូបតំណាង"
+
+msgid "Your Bot"
+msgstr "បូតរបស់អ្នក"
+
+msgid "Open Bot Avatar"
+msgstr "Open Bot Avatar"
+
+msgid "Preview expression"
+msgstr "មើលទឹកមុខជាមុន"
+
+msgid "Idle"
+msgstr "ទំនេរ"
+
+msgid "Thinking"
+msgstr "កំពុងគិត"
+
+msgid "Waiting"
+msgstr "កំពុងរង់ចាំ"
+
+msgid "Blocked"
+msgstr "ត្រូវបានរារាំង"
+
+msgid "Body style"
+msgstr "រចនាប័ទ្មរូបរាង"
+
+msgid "Body color"
+msgstr "ពណ៌រូបរាង"
+
+msgid "Eye color"
+msgstr "ពណ៌ភ្នែក"
+
+msgid "Material"
+msgstr "សម្ភារៈ"
+
+msgid "Flat"
+msgstr "រាបស្មើ"
+
+msgid "Glass"
+msgstr "កញ្ចក់"
+
+msgid "Fluffy"
+msgstr "ទន់រលោង"
+
+msgid "Eye size"
+msgstr "ទំហំភ្នែក"
+
+msgid "Eye spacing"
+msgstr "គម្លាតភ្នែក"
+
+msgid "Body depth"
+msgstr "ជម្រៅរូបរាង"
+
+msgid "Eyes must stay inside the avatar body."
+msgstr "ភ្នែកត្រូវស្ថិតនៅខាងក្នុងរូបរាង។"
+
+msgid "Invalid avatar JSON."
+msgstr "JSON រូបតំណាងមិនត្រឹមត្រូវទេ។"
+
+msgid "Import custom avatar JSON"
+msgstr "នាំចូល JSON រូបតំណាងផ្ទាល់ខ្លួន"
+
+msgid "Apply JSON"
+msgstr "អនុវត្ត JSON"
+
+msgid "Generate avatar with AI"
+msgstr "បង្កើតរូបតំណាងដោយ AI"
+
+msgid "Describe your bot avatar (e.g. a playful coffee mug)"
+msgstr "ពិពណ៌នារូបតំណាងបូតរបស់អ្នក (ឧ. ពែងកាហ្វេដ៏រីករាយ)"
+
+msgid "Share AI avatar prompt"
+msgstr "ចែករំលែកពាក្យបញ្ជា AI រូបតំណាង"
+
+msgid "Export avatar JSON"
+msgstr "នាំចេញ JSON រូបតំណាង"
+
+msgid "Reset"
+msgstr "កំណត់ឡើងវិញ"
+
+msgid "Sunset"
+msgstr "ថ្ងៃលិច"
+
+msgid "Ocean"
+msgstr "មហាសមុទ្រ"
+
+msgid "Galaxy"
+msgstr "កាឡាក់ស៊ី"
+
+msgid "Forest"
+msgstr "ព្រៃឈើ"
+
+msgid "Fire"
+msgstr "ភ្លើង"
+
+msgid "Cloud"
+msgstr "ពពក"
+
+msgid "Sakura"
+msgstr "សាគូរ៉ា"
+
+msgid "Security"
+msgstr "សុវត្ថិភាព"
+
+msgid "App lock"
+msgstr "ចាក់សោកម្មវិធី"
+
+msgid "Face ID"
+msgstr "Face ID"
+
+msgid "Require authentication"
+msgstr "ទាមទារការផ្ទៀងផ្ទាត់"
+
+msgid "Immediately"
+msgstr "ភ្លាមៗ"
+
+msgid "After 1 minute"
+msgstr "បន្ទាប់ពី 1 នាទី"
+
+msgid "After 5 minutes"
+msgstr "បន្ទាប់ពី 5 នាទី"
+
+msgid "After 15 minutes"
+msgstr "បន្ទាប់ពី 15 នាទី"
+
+msgid "After 30 minutes"
+msgstr "បន្ទាប់ពី 30 នាទី"
+
+msgid "Never"
+msgstr "មិនដែល"
+
+msgid "Enable Face ID for SEDA Bot"
+msgstr "បើក Face ID សម្រាប់ SEDA Bot"
+
+msgid "Enable biometric unlock for SEDA Bot"
+msgstr "បើកការដោះសោដោយជីវមាត្រសម្រាប់ SEDA Bot"
+
+msgid "Could not enable biometric unlock"
+msgstr "មិនអាចបើកការដោះសោដោយជីវមាត្របានទេ"
+
+msgid "Protect SEDA Bot on this device without interrupting short app switches."
+msgstr "ការពារ SEDA Bot លើឧបករណ៍នេះដោយមិនរំខានការប្តូរកម្មវិធីរយៈពេលខ្លី។"
+
+msgid "Biometric authentication is not set up on this device."
+msgstr "ការផ្ទៀងផ្ទាត់ដោយជីវមាត្រមិនទាន់ត្រូវបានដំឡើងលើឧបករណ៍នេះទេ។"
+
+msgid "Choose how long SEDA Bot can stay in the background before locking."
+msgstr "ជ្រើសរើសរយៈពេលដែល SEDA Bot អាចនៅផ្ទៃខាងក្រោយមុនពេលចាក់សោ។"
