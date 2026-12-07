@@ -1,18 +1,16 @@
-import { useLingui } from "@lingui/react/macro";
 import type { RunActivityRow } from "@rakazo/contracts";
 import type { Href } from "expo-router";
-import { RefreshControl, ScrollView, StyleSheet, Text, View } from "react-native";
+import { RefreshControl, ScrollView, StyleSheet } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { MobileBot, MobileGroup } from "../../lib/api/mobile-types";
 import { useBrandTokens } from "../../lib/appearance/brand";
 import type { SpaceActivityStatus } from "../../lib/inbox/use-space-activity";
 import { useMobileTokens } from "../../lib/native/native";
-import { LanguageGlobeButton } from "../i18n/language-globe-button";
 import type { ActivitySwipe } from "../inbox/inbox-activity";
 import { ActivitySection } from "../inbox/inbox-activity";
-import { FLOATING_TAB_BAR_HEIGHT } from "../navigation/floating-tab-bar";
+import { FLOATING_FOOTER_HEIGHT } from "../navigation/floating-footer";
 
-/** Dedicated Activity tab displaying needs-attention runs, working bots, unread chats, and recent work. */
+/** Dedicated Activity view displaying needs-attention runs, working bots, unread chats, and recent work. */
 export function ActivityTab({
   activity,
   status,
@@ -36,7 +34,6 @@ export function ActivityTab({
   refreshing: boolean;
   onRefresh: () => void;
 }) {
-  const { t } = useLingui();
   const tokens = useMobileTokens();
   const brand = useBrandTokens();
   const insets = useSafeAreaInsets();
@@ -48,8 +45,8 @@ export function ActivityTab({
       contentContainerStyle={[
         styles.content,
         {
-          paddingTop: Math.max(insets.top, 16) + 10,
-          paddingBottom: insets.bottom + FLOATING_TAB_BAR_HEIGHT + 20,
+          paddingTop: 6,
+          paddingBottom: insets.bottom + FLOATING_FOOTER_HEIGHT + 20,
         },
       ]}
       showsVerticalScrollIndicator={false}
@@ -62,12 +59,6 @@ export function ActivityTab({
         />
       }
     >
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={[styles.title, { color: tokens.foreground }]}>
-          {t`Activity`}
-        </Text>
-        <LanguageGlobeButton />
-      </View>
       <ActivitySection
         activity={activity}
         status={status}
@@ -89,17 +80,5 @@ const styles = StyleSheet.create({
   content: {
     paddingHorizontal: 16,
     gap: 12,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 2,
-    marginBottom: 4,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "700",
-    letterSpacing: -0.5,
   },
 });

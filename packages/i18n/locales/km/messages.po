@@ -814,3 +814,48 @@ msgstr "ផ្ទៀងផ្ទាត់ការចូលប្រើ"
 #: apps/mobile/app/sign-in.tsx
 msgid "Verify access to continue signing in to SEDA Bot."
 msgstr "ផ្ទៀងផ្ទាត់ការចូលប្រើ ដើម្បីបន្តចូលប្រើប្រាស់ SEDA Bot។"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "All quiet"
+msgstr "ស្ងប់ស្ងាត់ទាំងអស់"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "Nothing needs you"
+msgstr "មិនមានអ្វីត្រូវការអ្នកទេ"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "Needs Attention"
+msgstr "ត្រូវការការយកចិត្តទុកដាក់"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "1 item waiting"
+msgstr "មាន 1 កិច្ចការកំពុងរង់ចាំ"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "{count} items waiting"
+msgstr "មាន {count} កិច្ចការកំពុងរង់ចាំ"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "Routines ({count})"
+msgstr "កិច្ចការប្រចាំ ({count})"
+
+#: apps/mobile/components/navigation/global-header.tsx
+msgid "Switch to light mode"
+msgstr "ប្តូរទៅផ្ទៃភ្លឺ"
+
+#: apps/mobile/components/navigation/global-header.tsx
+msgid "Switch to dark mode"
+msgstr "ប្តូរទៅផ្ទៃងងឹត"
+
+#: apps/mobile/components/navigation/workspace-shell.tsx
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Dashboard"
+msgstr "ផ្ទាំងគ្រប់គ្រង"
+
+#: apps/mobile/components/dashboard/home-dashboard.tsx
+msgid "Welcome back, {firstName}"
+msgstr "សូមស្វាគមន៍ការត្រឡប់មកវិញ, {firstName}"
+
+#: apps/mobile/components/dashboard/home-dashboard.tsx
+msgid "Open {name} desktop"
+msgstr "បើកកុំព្យូទ័រ {name}"

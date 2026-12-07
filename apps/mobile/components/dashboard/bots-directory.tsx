@@ -9,14 +9,12 @@ import type { DashboardBot } from "../../lib/dashboard/dashboard-metrics";
 import { hapticSelection } from "../../lib/native/haptics";
 import { useMobileTokens } from "../../lib/native/native";
 import { BotAvatar } from "../bots/bot-avatar";
-import { LanguageGlobeButton } from "../i18n/language-globe-button";
-import { GlassIconButton } from "../native/glass-icon-button";
 import { NativeSymbol } from "../native/native-symbol";
-import { FLOATING_TAB_BAR_HEIGHT } from "../navigation/floating-tab-bar";
+import { FLOATING_FOOTER_HEIGHT } from "../navigation/floating-footer";
 
 type BotFilter = "all" | "working" | "computer";
 
-/** Dedicated Bots tab showing the user's AI bot team with status, computer access, and creation. */
+/** Dedicated Bots view showing the user's AI bot team with status and computer access. */
 export function BotsDirectory({
   bots,
   archivedCount,
@@ -66,8 +64,8 @@ export function BotsDirectory({
       contentContainerStyle={[
         styles.content,
         {
-          paddingTop: Math.max(insets.top, 16) + 10,
-          paddingBottom: insets.bottom + FLOATING_TAB_BAR_HEIGHT + 20,
+          paddingTop: 6,
+          paddingBottom: insets.bottom + FLOATING_FOOTER_HEIGHT + 20,
         },
       ]}
       showsVerticalScrollIndicator={false}
@@ -80,42 +78,6 @@ export function BotsDirectory({
         />
       }
     >
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={[styles.title, { color: tokens.foreground }]}>
-          {t`Bots`}
-        </Text>
-        <View style={styles.headerActions}>
-          <LanguageGlobeButton />
-          <GlassIconButton
-            accessibilityLabel={t`Search`}
-            ios="magnifyingglass"
-            android="search"
-            size={36}
-            iconSize={16}
-            onPress={() => {
-              hapticSelection();
-              router.push("/search");
-            }}
-          />
-          <Pressable
-            testID="bots-new-bot-button"
-            accessibilityRole="button"
-            accessibilityLabel={t`New bot`}
-            onPress={() => {
-              hapticSelection();
-              onNewBot();
-            }}
-            style={({ pressed }) => [
-              styles.newButton,
-              { backgroundColor: pressed ? brand.accentPressed : brand.accentFill },
-            ]}
-          >
-            <NativeSymbol ios="plus" android="add" size={16} color={brand.accentForeground} />
-            <Text style={[styles.newButtonLabel, { color: brand.accentForeground }]}>{t`New`}</Text>
-          </Pressable>
-        </View>
-      </View>
-
       {bots.length > 1 ? (
         <View style={styles.filterRow}>
           {filters.map((option) => {
@@ -228,7 +190,7 @@ export function BotsDirectory({
                 <View style={styles.botActions}>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={t`Open ${bot.name} computer`}
+                    accessibilityLabel={t`Open ${ph({ name: bot.name })} computer`}
                     hitSlop={6}
                     onPress={() => {
                       hapticSelection();
@@ -248,7 +210,7 @@ export function BotsDirectory({
                   </Pressable>
                   <Pressable
                     accessibilityRole="button"
-                    accessibilityLabel={t`Open ${bot.name} settings`}
+                    accessibilityLabel={t`Open ${ph({ name: bot.name })} settings`}
                     hitSlop={6}
                     onPress={() => {
                       hapticSelection();

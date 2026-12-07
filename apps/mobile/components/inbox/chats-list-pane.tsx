@@ -9,7 +9,7 @@ import type { CreateAction } from "../../lib/inbox/create-chooser";
 import type { InboxItem, inboxSignal } from "../../lib/inbox/inbox-spaces";
 import { inboxHasNoChats, inboxItemKey } from "../../lib/inbox/inbox-spaces";
 import { native, useThemedStyles } from "../../lib/native/native";
-import { FLOATING_TAB_BAR_HEIGHT } from "../navigation/floating-tab-bar";
+import { FLOATING_FOOTER_HEIGHT } from "../navigation/floating-footer";
 import { InboxFooter } from "./inbox-footer";
 import { InboxHeader } from "./inbox-header";
 import { SWIPE_ROWS } from "./inbox-render-item";
@@ -84,7 +84,7 @@ export function ChatsListPane({
 
   return (
     <>
-      {sharing ? null : (
+      {sharing || showsWorkspaceTabs ? null : (
         <InboxHeader
           embedded={embedded}
           initials={initials}
@@ -122,7 +122,7 @@ export function ChatsListPane({
                   onRefresh={onRefresh}
                   signals={jumpSignals}
                   showJumpPills={!sharing && !refreshing && !inboxHasNoChats(rows)}
-                  bottomBar={showsWorkspaceTabs ? FLOATING_TAB_BAR_HEIGHT : 0}
+                  bottomBar={showsWorkspaceTabs ? FLOATING_FOOTER_HEIGHT : 0}
                 />
               ) : (
                 <FlatList<InboxItem>
@@ -142,7 +142,7 @@ export function ChatsListPane({
                       paddingLeft: columnInsets.left,
                       paddingRight: columnInsets.right,
                       paddingBottom: showsWorkspaceTabs
-                        ? insets.bottom + FLOATING_TAB_BAR_HEIGHT + 12
+                        ? insets.bottom + FLOATING_FOOTER_HEIGHT + 12
                         : undefined,
                     },
                   ]}

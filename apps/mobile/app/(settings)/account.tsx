@@ -84,7 +84,7 @@ export default function Account({ embedded = false }: { embedded?: boolean } = {
   );
   const settingsLink = ({ title, href, icon: glyph }: SettingsLink) => (
     <SettingsRow
-      key={typeof href === "string" ? href : href.pathname}
+      key={typeof href === "string" ? href : `${href.pathname}:${title}`}
       accessibilityRole="button"
       chevron="right"
       disabled={signingOut}
@@ -246,6 +246,21 @@ export default function Account({ embedded = false }: { embedded?: boolean } = {
   }
 
   const shortcuts: SettingsLink[] = [
+    {
+      title: t`Dashboard`,
+      href: { pathname: "/", params: { tab: "home" } },
+      icon: { ios: "house", android: "home-outline" },
+    },
+    {
+      title: t`Bots`,
+      href: { pathname: "/", params: { tab: "bots" } },
+      icon: { ios: "cpu", android: "hardware-chip-outline" },
+    },
+    {
+      title: t`Activity`,
+      href: { pathname: "/", params: { tab: "activity" } },
+      icon: { ios: "bolt", android: "flash-outline" },
+    },
     {
       title: t`Integrations`,
       href: "/integrations",

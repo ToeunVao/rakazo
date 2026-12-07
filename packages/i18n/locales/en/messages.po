@@ -14165,3 +14165,48 @@ msgstr "Verify access"
 #: apps/mobile/app/sign-in.tsx
 msgid "Verify access to continue signing in to SEDA Bot."
 msgstr "Verify access to continue signing in to SEDA Bot."
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "All quiet"
+msgstr "All quiet"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "Nothing needs you"
+msgstr "Nothing needs you"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "Needs Attention"
+msgstr "Needs Attention"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "1 item waiting"
+msgstr "1 item waiting"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "{count} items waiting"
+msgstr "{count} items waiting"
+
+#: apps/mobile/components/navigation/floating-footer.tsx
+msgid "Routines ({count})"
+msgstr "Routines ({count})"
+
+#: apps/mobile/components/navigation/global-header.tsx
+msgid "Switch to light mode"
+msgstr "Switch to light mode"
+
+#: apps/mobile/components/navigation/global-header.tsx
+msgid "Switch to dark mode"
+msgstr "Switch to dark mode"
+
+#: apps/mobile/components/navigation/workspace-shell.tsx
+#: apps/mobile/app/(settings)/account.tsx
+msgid "Dashboard"
+msgstr "Dashboard"
+
+#: apps/mobile/components/dashboard/home-dashboard.tsx
+msgid "Welcome back, {firstName}"
+msgstr "Welcome back, {firstName}"
+
+#: apps/mobile/components/dashboard/home-dashboard.tsx
+msgid "Open {name} desktop"
+msgstr "Open {name} desktop"
