@@ -104,9 +104,11 @@ test("adds a passkey after signup and signs in with it", async ({ page }, testIn
   await expect(choice).toBeVisible();
   await expect(choice).toContainText("Last used");
   await captureScreenshot(page, testInfo, "passkey-sign-in-chooser");
+  await page.unroute("**/api/auth/capabilities");
   signedIn = verified();
   await choice.click();
   await signedIn;
   await page.waitForURL(/\/app/);
   await expect(account).toBeVisible();
+  await page.unrouteAll({ behavior: "ignoreErrors" });
 });
