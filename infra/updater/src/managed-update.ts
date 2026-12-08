@@ -773,8 +773,23 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         return record;
       }
 
-      // 7. Rollout failed: restore previous Compose config + .env pins (app & updater) and roll back
-      // ONLY if schema supports it. Never automatically restore a database snapshot over live data.
+      // 7. Rollout failed: inspect detached container logs before deciding whether app rollback is safe.
+      if (!recreateResult.ok && run === runHostCommand) {
+        const logsRes = await run(
+          "docker",
+          [...baseArgs, "logs", "--no-color", "--tail", "80", ...config.updateServices],
+          {
+            cwd: config.deployDir,
+            timeoutMs: STEP_TIMEOUT_MS.inspect ?? 30_000,
+            env: { COMPOSE_PROJECT_NAME: config.projectName },
+          },
+        );
+        if (logsRes.output) {
+          rolloutFailureOutput = `${rolloutFailureOutput}\n${logsRes.output}`;
+        }
+      }
+      // Restore previous Compose config + .env pins (app & updater) and roll back ONLY if schema supports it.
+      // Never automatically restore a database snapshot over live data.
       await bestEffort(
         "restore previous compose configuration",
         restoreComposeConfig(composeSnapshot),
