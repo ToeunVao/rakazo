@@ -53,6 +53,12 @@ export interface UpdaterConfig {
   backupDir?: string;
   /** Path to persisted managed-update run state (survives API/web/updater restarts). */
   stateFile?: string;
+  /** Optional server-side GitHub token for private release tag discovery. */
+  updateGithubToken?: string;
+  /** Optional server-side OCI registry username (defaults to x-access-token for GHCR). */
+  registryUser?: string;
+  /** Optional server-side OCI registry token (falls back to updateGithubToken for GHCR). */
+  registryToken?: string;
 }
 
 /**
@@ -146,6 +152,11 @@ export function resolveUpdaterConfig(env: NodeJS.ProcessEnv): UpdaterConfig {
   if (!path.posix.isAbsolute(stateFile)) {
     throw new Error("RAKAZO_UPDATER_STATE_FILE must be an absolute path.");
   }
+  const updateGithubToken = env.RAKAZO_UPDATE_GITHUB_TOKEN?.trim() || undefined;
+  const registryUser = env.RAKAZO_REGISTRY_USER?.trim() || undefined;
+  const registryToken =
+    env.RAKAZO_REGISTRY_TOKEN?.trim() ||
+    (image.startsWith("ghcr.io/") ? updateGithubToken : undefined);
   return {
     autoUpdateIntervalMs: autoUpdateDisabledReason === null ? hours * 60 * 60 * 1_000 : 0,
     autoUpdateDisabledReason,
@@ -162,6 +173,9 @@ export function resolveUpdaterConfig(env: NodeJS.ProcessEnv): UpdaterConfig {
     updateChannel: "stable",
     backupDir,
     stateFile,
+    updateGithubToken,
+    registryUser,
+    registryToken,
   };
 }
 

@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import { mkdir, open, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdminServerUpdateActor, AdminServerUpdateResult } from "@rakazo/contracts";
 import { AdminServerUpdateActorSchema, AdminServerUpdateResultSchema } from "@rakazo/contracts";
@@ -15,7 +16,8 @@ import {
 } from "@rakazo/core";
 import type { Logger } from "@rakazo/logging";
 import { bestEffort } from "@rakazo/logging";
-import type { CommandResult, UpdaterCommandRunner } from "./index.js";
+import type { CommandResult, UpdaterCommandRunner } from "./command-runner.js";
+import { runDockerStdoutToFile, runHostCommand } from "./command-runner.js";
 import { pruneUpdateImages } from "./runtime-state.js";
 import type { UpdaterConfig } from "./updater-logic.js";
 import {
@@ -71,6 +73,75 @@ function composeBaseArgs(config: UpdaterConfig): string[] {
 
 function safeFileSegment(value: string): string {
   return value.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64);
+}
+
+function stripImageDigest(tag: string): string {
+  const idx = tag.indexOf("@sha256:");
+  return idx >= 0 ? tag.slice(0, idx) : tag;
+}
+
+function gitAuthEnv(repoUrl: string, token?: string): Record<string, string> | undefined {
+  if (!token || !repoUrl.startsWith("https://github.com/")) return undefined;
+  const basic = Buffer.from(`x-access-token:${token}`, "utf8").toString("base64");
+  return {
+    GIT_CONFIG_COUNT: "1",
+    GIT_CONFIG_KEY_0: "http.https://github.com/.extraheader",
+    GIT_CONFIG_VALUE_0: `AUTHORIZATION: basic ${basic}`,
+  };
+}
+
+function registryHostForImage(image: string): string | null {
+  const first = image.split("/")[0] ?? "";
+  if (image.includes("/") && (first.includes(".") || first.includes(":"))) {
+    return first;
+  }
+  return null;
+}
+
+async function withRegistryDockerConfig<T>(
+  image: string,
+  user: string | undefined,
+  token: string | undefined,
+  work: (env?: Record<string, string>) => Promise<T>,
+): Promise<T> {
+  const host = registryHostForImage(image);
+  if (!token || !host) {
+    return work(undefined);
+  }
+  const dir = path.join(tmpdir(), `rakazo-docker-auth-${randomUUID()}`);
+  await mkdir(dir, { recursive: true, mode: 0o700 });
+  const auth = Buffer.from(`${user || "x-access-token"}:${token}`, "utf8").toString("base64");
+  await writeFile(path.join(dir, "config.json"), JSON.stringify({ auths: { [host]: { auth } } }), {
+    mode: 0o600,
+  });
+  try {
+    return await work({ DOCKER_CONFIG: dir });
+  } finally {
+    await bestEffort("remove ephemeral docker auth dir", rm(dir, { recursive: true, force: true }));
+  }
+}
+
+function extractRepoDigest(imageName: string, inspectStdout: string): string | null {
+  const trimmed = inspectStdout.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as unknown;
+    if (!Array.isArray(parsed)) return null;
+    const prefix = `${imageName}@`;
+    const exact = parsed.find(
+      (entry): entry is string => typeof entry === "string" && entry.startsWith(prefix),
+    );
+    const matchTarget =
+      exact ??
+      parsed.find(
+        (entry): entry is string => typeof entry === "string" && entry.includes("@sha256:"),
+      );
+    if (!matchTarget) return null;
+    const digest = matchTarget.slice(matchTarget.indexOf("@") + 1);
+    return /^sha256:[0-9a-f]{64}$/.test(digest) ? digest : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -180,25 +251,26 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
     outputPath: string;
   }): Promise<CommandResult> {
     await mkdir(path.posix.dirname(input.outputPath), { recursive: true });
-    const dumpResult = await run(
-      "docker",
-      [
-        ...input.composeBaseArgs,
-        "exec",
-        "-T",
-        "postgres",
-        "pg_dump",
-        "-Fc",
-        "-U",
-        input.postgresUser,
-        input.postgresDb,
-      ],
-      {
-        cwd: config.deployDir,
-        timeoutMs: STEP_TIMEOUT_MS.backup ?? 600_000,
-        env: { COMPOSE_PROJECT_NAME: config.projectName },
-      },
-    );
+    const dumpArgs = [
+      ...input.composeBaseArgs,
+      "exec",
+      "-T",
+      "postgres",
+      "pg_dump",
+      "-Fc",
+      "-U",
+      input.postgresUser,
+      input.postgresDb,
+    ];
+    const dumpOptions = {
+      cwd: config.deployDir,
+      timeoutMs: STEP_TIMEOUT_MS.backup ?? 600_000,
+      env: { COMPOSE_PROJECT_NAME: config.projectName },
+    };
+    if (run === runHostCommand) {
+      return runDockerStdoutToFile(dumpArgs, input.outputPath, dumpOptions);
+    }
+    const dumpResult = await run("docker", dumpArgs, dumpOptions);
     if (!dumpResult.ok) return dumpResult;
     if (dumpResult.stdout.length === 0) {
       return {
@@ -271,12 +343,13 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
       record.fromVersion = tags.currentTag;
 
       // 1. Resolve latest approved release tag from fixed operator repository.
-      const listed = await runStep("resolve", "Resolve latest approved release", "git", [
-        "ls-remote",
-        "--tags",
-        "--",
-        updateRepo,
-      ]);
+      const listed = await runStep(
+        "resolve",
+        "Resolve latest approved release",
+        "git",
+        ["ls-remote", "--tags", "--", updateRepo],
+        gitAuthEnv(updateRepo, config.updateGithubToken),
+      );
       if (!listed.ok) {
         record.status = "failed";
         record.error = `Could not read releases from ${updateRepo}.`;
@@ -297,27 +370,55 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
       record.toTag = targetTag;
       record.toCommit = latest.commit;
 
-      if (targetTag === tags.currentTag) {
+      if (stripImageDigest(tags.currentTag) === targetTag) {
         record.status = "succeeded";
-        record.message = `Already running ${latest.tag} (${targetTag}); nothing was changed.`;
+        record.message = `Already running ${latest.tag} (${tags.currentTag}); nothing was changed.`;
         return record;
       }
 
       // 2. Verify and pull candidate image BEFORE changing any running service or .env.
       record.message = `Pulling candidate image ${targetTag} for ${latest.tag}.`;
       await writePersistedState(record);
-      const pullResult = await runStep(
-        "pull",
-        `Pull candidate image ${targetTag}`,
-        "docker",
-        [...baseArgs, "pull", ...config.updateServices],
-        { [IMAGE_TAG_ENV]: targetTag },
+      const pullResult = await withRegistryDockerConfig(
+        config.image,
+        config.registryUser,
+        config.registryToken,
+        (registryEnv) =>
+          runStep(
+            "pull",
+            `Pull candidate image ${targetTag}`,
+            "docker",
+            [...baseArgs, "pull", ...config.updateServices],
+            { [IMAGE_TAG_ENV]: targetTag, ...registryEnv },
+          ),
       );
       if (!pullResult.ok) {
         record.status = "failed";
         record.error = `Candidate image ${imageRef(config.image, targetTag)} is unavailable or could not be pulled.`;
         record.message = `${record.error} Running services were left untouched.`;
         return record;
+      }
+
+      // Pin candidate image to its immutable RepoDigest when available from the registry.
+      let pinnedTag = targetTag;
+      const digestInspect = await run(
+        "docker",
+        [
+          "image",
+          "inspect",
+          "--format",
+          "{{json .RepoDigests}}",
+          imageRef(config.image, targetTag),
+        ],
+        { cwd: config.deployDir, timeoutMs: STEP_TIMEOUT_MS.inspect ?? 30_000 },
+      );
+      if (digestInspect.ok) {
+        const digest = extractRepoDigest(config.image, digestInspect.stdout);
+        if (digest) {
+          pinnedTag = `${targetTag}@${digest}`;
+          record.toTag = pinnedTag;
+          await writePersistedState(record);
+        }
       }
 
       // 3. Check that the previous image is retained locally before mutating anything.
@@ -337,7 +438,7 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
       const stamp = new Date().toISOString().replace(/[:.]/g, "-");
       const backupPath = path.posix.join(
         backupDir,
-        `pre-update-${stamp}-${safeFileSegment(tags.currentTag)}-to-${safeFileSegment(latest.tag)}.dump`,
+        `pre-update-${stamp}-${safeFileSegment(stripImageDigest(tags.currentTag))}-to-${safeFileSegment(latest.tag)}.dump`,
       );
       const backupFn = deps.backupDatabase ?? defaultBackupDatabase;
       const backupResult = await backupFn({
@@ -363,14 +464,14 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
       record.backupPath = backupPath;
       await writePersistedState(record);
 
-      // 5. Persist target tag and retain previous tag in .env.
+      // 5. Persist target tag (digest-pinned when pulled from a registry) and retain previous tag in .env.
       const revertAssignments = {
         [IMAGE_TAG_ENV]: tags.currentTag,
         [PREVIOUS_IMAGE_TAG_ENV]: tags.previousTag ?? tags.currentTag,
       };
       await deps.writeEnvAssignments({
         ...missingSecretAssignments(envContents),
-        [IMAGE_TAG_ENV]: targetTag,
+        [IMAGE_TAG_ENV]: pinnedTag,
         [PREVIOUS_IMAGE_TAG_ENV]: tags.currentTag,
       });
 
@@ -383,12 +484,12 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         `Migrate and recreate ${config.updateServices.join(", ")}`,
         "docker",
         up.args,
-        { [IMAGE_TAG_ENV]: targetTag, GIT_SHA: latest.commit },
+        { [IMAGE_TAG_ENV]: pinnedTag, GIT_SHA: latest.commit },
       );
 
       if (recreateResult.ok) {
         record.status = "succeeded";
-        record.message = `Updated to ${latest.tag} (${targetTag}). Backup saved at ${backupPath}.`;
+        record.message = `Updated to ${latest.tag} (${pinnedTag}). Backup saved at ${backupPath}.`;
         await bestEffort(
           "prune obsolete update images",
           deps.readEnvFile().then((env) => pruneUpdateImages(config, env, run)),

@@ -254,4 +254,72 @@ describe("managed one-click server updates", () => {
     expect(calls.some((argv) => argv.some((a) => a.includes("pg_restore")))).toBe(false);
     expect(upCalls).toBe(2);
   });
+
+  it("authenticates private GitHub discovery and GHCR pull server-side and pins pulled RepoDigest", async () => {
+    const { config, envFile } = await makeFixture();
+    config.updateRepo = "https://github.com/ToeunVao/seda-bot";
+    config.image = "ghcr.io/toeunvao/seda-bot/app";
+    config.updateGithubToken = "ghp_private_updater_token";
+    config.registryToken = "ghp_private_updater_token";
+    const digest = `sha256:${"d".repeat(64)}`;
+
+    let sawGitAuth = false;
+    let sawDockerConfig = false;
+    let recreatedTag: string | undefined;
+
+    const run: UpdaterCommandRunner = async (command, args, options) => {
+      if (command === "git" && args[0] === "ls-remote") {
+        sawGitAuth =
+          options.env?.GIT_CONFIG_KEY_0 === "http.https://github.com/.extraheader" &&
+          Boolean(options.env?.GIT_CONFIG_VALUE_0?.startsWith("AUTHORIZATION: basic "));
+        return { ok: true, exitCode: 0, stdout: LS_REMOTE_TAGS, output: "" };
+      }
+      if (command === "docker" && args.includes("pull")) {
+        if (options.env?.DOCKER_CONFIG) {
+          const cfg = await readFile(`${options.env.DOCKER_CONFIG}/config.json`, "utf8");
+          sawDockerConfig = cfg.includes("ghcr.io");
+        }
+        return { ok: true, exitCode: 0, stdout: "", output: "pulled" };
+      }
+      if (command === "docker" && args[0] === "image" && args.includes("{{json .RepoDigests}}")) {
+        return {
+          ok: true,
+          exitCode: 0,
+          stdout: JSON.stringify([`ghcr.io/toeunvao/seda-bot/app@${digest}`]),
+          output: "",
+        };
+      }
+      if (command === "docker" && args.includes("pg_dump")) {
+        return { ok: true, exitCode: 0, stdout: "PGDMP-private-backup", output: "" };
+      }
+      if (command === "docker" && args.includes("up")) {
+        recreatedTag = options.env?.RAKAZO_IMAGE_TAG;
+        return { ok: true, exitCode: 0, stdout: "", output: "healthy" };
+      }
+      return { ok: true, exitCode: 0, stdout: "", output: "" };
+    };
+
+    const app = createUpdaterApp(config, { run });
+    await app.request("/managed/start", {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ triggeredBy: { userId: "owner-1", email: "owner@example.com" } }),
+    });
+    await app.waitForManagedUpdate();
+
+    const stateRes = await app.request("/managed/status", { headers: authHeaders() });
+    const state = (await stateRes.json()) as {
+      currentTag: string;
+      lastUpdate: { status: string; toTag: string };
+    };
+    const expectedPinned = `${NEW_TAG}@${digest}`;
+    expect(sawGitAuth).toBe(true);
+    expect(sawDockerConfig).toBe(true);
+    expect(recreatedTag).toBe(expectedPinned);
+    expect(state.currentTag).toBe(expectedPinned);
+    expect(state.lastUpdate.status).toBe("succeeded");
+    expect(state.lastUpdate.toTag).toBe(expectedPinned);
+    expect(await readFile(envFile, "utf8")).toContain(`RAKAZO_IMAGE_TAG=${expectedPinned}`);
+    expect(JSON.stringify(state)).not.toContain("ghp_private_updater_token");
+  });
 });

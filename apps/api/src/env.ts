@@ -217,6 +217,7 @@ export interface AppEnv extends MessagingEnvironmentValues {
   updaterToken?: string;
   updateRepo?: string;
   updateChannel?: string;
+  updateGithubToken?: string;
 }
 
 /** Overrides win key by key inside `sandboxOptions`, so a partial one keeps the rest of the environment's. */
@@ -472,6 +473,7 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     updaterToken: optional(source.RAKAZO_UPDATER_TOKEN),
     updateRepo: optional(source.RAKAZO_UPDATE_REPO),
     updateChannel: optional(source.RAKAZO_UPDATE_CHANNEL) ?? "stable",
+    updateGithubToken: optional(source.RAKAZO_UPDATE_GITHUB_TOKEN),
   };
 }
 

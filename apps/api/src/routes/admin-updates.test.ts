@@ -160,4 +160,61 @@ describe("adminUpdates API service", () => {
     expect(recovered.lastUpdate?.status).toBe("succeeded");
     expect(recovered.lastUpdate?.startedBy?.email).toBe("owner@example.com");
   });
+
+  it("authenticates private GitHub release discovery server-side and strips digests when comparing tags", async () => {
+    const { deps } = makeDeps();
+    deps.env = {
+      ...deps.env!,
+      updateRepo: "https://github.com/ToeunVao/seda-bot",
+      updateGithubToken: "ghp_private_server_only_token",
+    };
+    const digest = `sha256:${"c".repeat(64)}`;
+    let seenAuthHeader: string | null = null;
+    const mockFetch = vi.fn(async (input: string | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/managed/status")) {
+        return new Response(
+          JSON.stringify({
+            running: false,
+            currentTag: `sha-${NEW_SHA}@${digest}`,
+            previousTag: `sha-${OLD_SHA}`,
+            image: "ghcr.io/toeunvao/seda-bot/app",
+            updateRepo: "https://github.com/ToeunVao/seda-bot",
+            updateChannel: "stable",
+            lastUpdate: null,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      if (url.includes("api.github.com/repos/toeunvao/seda-bot/releases/latest")) {
+        const headers = (init?.headers ?? {}) as Record<string, string>;
+        seenAuthHeader = headers.Authorization ?? null;
+        if (seenAuthHeader !== "Bearer ghp_private_server_only_token") {
+          return new Response("Not Found", { status: 404 });
+        }
+        return new Response(
+          JSON.stringify({
+            tag_name: "v1.1.0",
+            name: "SEDA Bot v1.1.0",
+            body: "Private release notes.",
+            html_url: "https://github.com/ToeunVao/seda-bot/releases/tag/v1.1.0",
+            published_at: "2026-12-07T17:00:00.000Z",
+            target_commitish: NEW_SHA,
+          }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        );
+      }
+      return new Response("not found", { status: 404 });
+    });
+
+    const service = createAdminUpdatesService(deps, {
+      fetch: mockFetch as never,
+      installedVersion: "1.1.0",
+    });
+    const result = await service.status(OWNER_ID);
+    expect(seenAuthHeader).toBe("Bearer ghp_private_server_only_token");
+    expect(result.latestRelease?.tag).toBe("v1.1.0");
+    expect(result.updateAvailable).toBe(false);
+    expect(JSON.stringify(result)).not.toContain("ghp_private_server_only_token");
+  });
 });

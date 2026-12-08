@@ -73,6 +73,12 @@ export interface AdminUpdatesServiceOptions {
   installedVersion?: string;
 }
 
+function stripImageDigest(tag: string | null): string | null {
+  if (!tag) return null;
+  const idx = tag.indexOf("@sha256:");
+  return idx >= 0 ? tag.slice(0, idx) : tag;
+}
+
 export function createAdminUpdatesService(
   deps: RouterDeps,
   options: AdminUpdatesServiceOptions = {},
@@ -86,10 +92,14 @@ export function createAdminUpdatesService(
     const url = deps.env?.updaterUrl?.replace(/\/+$/, "");
     const token = deps.env?.updaterToken;
     const repo = deps.env?.updateRepo || OFFICIAL_REPO_URL;
-    return { url, token, repo };
+    const githubToken = deps.env?.updateGithubToken;
+    return { url, token, repo, githubToken };
   }
 
-  async function fetchLatestApprovedRelease(repoUrl: string): Promise<AdminServerRelease | null> {
+  async function fetchLatestApprovedRelease(
+    repoUrl: string,
+    githubToken?: string,
+  ): Promise<AdminServerRelease | null> {
     const slug = parseGitHubOwnerRepo(repoUrl);
     if (!slug) return null;
     const now = Date.now();
@@ -101,11 +111,15 @@ export function createAdminUpdatesService(
       return cachedRelease.value;
     }
     try {
+      const headers: Record<string, string> = {
+        Accept: "application/vnd.github+json",
+        "User-Agent": "seda-bot-server-updater",
+      };
+      if (githubToken) {
+        headers.Authorization = `Bearer ${githubToken}`;
+      }
       const response = await fetcher(`https://api.github.com/repos/${slug}/releases/latest`, {
-        headers: {
-          Accept: "application/vnd.github+json",
-          "User-Agent": "seda-bot-server-updater",
-        },
+        headers,
         signal: AbortSignal.timeout(RELEASE_FETCH_TIMEOUT_MS),
       });
       if (!response.ok) {
@@ -156,11 +170,11 @@ export function createAdminUpdatesService(
 
   async function status(userId: string): Promise<AdminServerUpdatesStatus> {
     await requireServerOwner(deps, userId);
-    const { url, token, repo } = updaterConfig();
+    const { url, token, repo, githubToken } = updaterConfig();
     const installedCommit = deps.env?.gitSha ?? null;
 
     if (!url || !token) {
-      const latestRelease = await fetchLatestApprovedRelease(repo);
+      const latestRelease = await fetchLatestApprovedRelease(repo, githubToken);
       return {
         configured: false,
         unavailableReason:
@@ -185,14 +199,15 @@ export function createAdminUpdatesService(
     }
 
     const effectiveRepo = state?.updateRepo || repo;
-    const latestRelease = await fetchLatestApprovedRelease(effectiveRepo);
+    const latestRelease = await fetchLatestApprovedRelease(effectiveRepo, githubToken);
     const installedTag =
       state?.currentTag ?? (installedCommit ? commitImageTag(installedCommit) : null);
+    const installedBaseTag = stripImageDigest(installedTag);
 
     let updateAvailable = false;
     if (latestRelease && state && !state.running) {
-      if (latestRelease.imageTag && installedTag) {
-        updateAvailable = latestRelease.imageTag !== installedTag;
+      if (latestRelease.imageTag && installedBaseTag) {
+        updateAvailable = latestRelease.imageTag !== installedBaseTag;
       } else if (latestRelease.commit && installedCommit) {
         updateAvailable = latestRelease.commit !== installedCommit;
       } else if (latestRelease.tag) {

@@ -1,5 +1,6 @@
 import type { ExecFileException } from "node:child_process";
-import { execFile } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
+import { createWriteStream } from "node:fs";
 import { truncateOutput } from "./updater-logic.js";
 
 export interface CommandResult {
@@ -47,21 +48,35 @@ export function commandEnvironment(
     if (value !== undefined) env[key] = value;
   }
   const deployDir = source.RAKAZO_DEPLOY_DIR?.trim();
-  const gitOwnership =
-    deployDir === undefined || deployDir === ""
-      ? {}
-      : {
-          GIT_CONFIG_COUNT: "1",
-          GIT_CONFIG_KEY_0: "safe.directory",
-          GIT_CONFIG_VALUE_0: deployDir,
-        };
+  const gitConfigs: Array<{ key: string; value: string }> = [];
+  if (deployDir !== undefined && deployDir !== "") {
+    gitConfigs.push({ key: "safe.directory", value: deployDir });
+  }
+  const overrideCount = Number(overrides.GIT_CONFIG_COUNT ?? "0");
+  if (Number.isInteger(overrideCount) && overrideCount > 0) {
+    for (let i = 0; i < overrideCount; i += 1) {
+      const key = overrides[`GIT_CONFIG_KEY_${i}`];
+      const value = overrides[`GIT_CONFIG_VALUE_${i}`];
+      if (key !== undefined && value !== undefined) {
+        gitConfigs.push({ key, value });
+      }
+    }
+  }
+  const mergedGitConfig: Record<string, string> = {};
+  if (gitConfigs.length > 0) {
+    mergedGitConfig.GIT_CONFIG_COUNT = String(gitConfigs.length);
+    for (const [index, entry] of gitConfigs.entries()) {
+      mergedGitConfig[`GIT_CONFIG_KEY_${index}`] = entry.key;
+      mergedGitConfig[`GIT_CONFIG_VALUE_${index}`] = entry.value;
+    }
+  }
   return {
     ...env,
     ...overrides,
     GIT_TERMINAL_PROMPT: "0",
     GIT_ASKPASS: "true",
     CI: "1",
-    ...gitOwnership,
+    ...mergedGitConfig,
   };
 }
 
@@ -122,3 +137,117 @@ export const runHostCommand: UpdaterCommandRunner = (command, args, options) => 
     else execFile("docker", argv, execOptions, done);
   });
 };
+
+/**
+ * Streams raw binary stdout from `docker` directly to a 0600 file so `pg_dump -Fc` custom
+ * archives are never corrupted by UTF-8 decoding or bounded by an in-memory buffer.
+ */
+export function runDockerStdoutToFile(
+  args: readonly string[],
+  outputPath: string,
+  options: { cwd: string; timeoutMs: number; env?: Record<string, string> },
+): Promise<CommandResult> {
+  const argv = directArguments(args);
+  if (!argv) {
+    return Promise.resolve({
+      ok: false,
+      exitCode: null,
+      stdout: "",
+      output: "Refusing to run docker with invalid arguments.",
+    });
+  }
+  return new Promise((resolve) => {
+    const child = spawn("docker", argv, {
+      cwd: options.cwd,
+      shell: false,
+      stdio: ["ignore", "pipe", "pipe"],
+      env: commandEnvironment(process.env, options.env),
+    });
+    const fileStream = createWriteStream(outputPath, { mode: 0o600 });
+    const stderrChunks: Buffer[] = [];
+    let bytesWritten = 0;
+    let settled = false;
+    let timedOut = false;
+
+    const finish = (result: CommandResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+    }, options.timeoutMs);
+
+    child.stdout.on("data", (chunk: Buffer) => {
+      bytesWritten += chunk.length;
+    });
+    child.stdout.pipe(fileStream);
+    child.stderr.on("data", (chunk: Buffer) => {
+      stderrChunks.push(chunk);
+    });
+
+    fileStream.on("error", (error) => {
+      child.kill("SIGTERM");
+      finish({
+        ok: false,
+        exitCode: 1,
+        stdout: "",
+        output: truncateOutput(`Failed to write backup file: ${error.message}`),
+      });
+    });
+
+    child.on("error", (error) => {
+      fileStream.destroy();
+      finish({
+        ok: false,
+        exitCode: null,
+        stdout: "",
+        output: truncateOutput(error.message),
+      });
+    });
+
+    child.on("close", (code, signal) => {
+      const stderrText = Buffer.concat(stderrChunks).toString("utf8");
+      fileStream.end(() => {
+        if (timedOut) {
+          finish({
+            ok: false,
+            exitCode: code,
+            stdout: "",
+            output: truncateOutput(
+              `${stderrText}\nTimed out after ${options.timeoutMs}ms (${signal ?? "SIGTERM"}).`,
+            ),
+          });
+          return;
+        }
+        if (code !== 0) {
+          finish({
+            ok: false,
+            exitCode: code,
+            stdout: "",
+            output: truncateOutput(stderrText || `docker exited with code ${code ?? "null"}`),
+          });
+          return;
+        }
+        if (bytesWritten <= 0) {
+          finish({
+            ok: false,
+            exitCode: 1,
+            stdout: "",
+            output: "PostgreSQL backup produced an empty dump file.",
+          });
+          return;
+        }
+        finish({
+          ok: true,
+          exitCode: 0,
+          stdout: outputPath,
+          output: `Backup written to ${outputPath} (${bytesWritten} bytes).`,
+        });
+      });
+    });
+  });
+}
