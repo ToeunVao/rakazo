@@ -20,6 +20,7 @@ export type GlobalRoutineItem = {
   bot: DashboardBot | null;
   isRunning: boolean;
   lastRunStatus: RunStatus | null;
+  lastRunError: string | null;
 };
 
 export type GlobalRoutineStats = {
@@ -76,7 +77,9 @@ export function buildGlobalRoutines(
   for (const run of activeRuns) {
     if (run.trigger !== "routine") continue;
     if (RUNNING_STATUSES.has(run.status)) runningBotIds.add(run.botId);
-    if (!statusByBotId.has(run.botId)) statusByBotId.set(run.botId, run.status);
+    if (!statusByBotId.has(run.botId)) {
+      statusByBotId.set(run.botId, run.status);
+    }
   }
   for (const run of recentRuns) {
     if (run.trigger !== "routine" || statusByBotId.has(run.botId)) continue;
@@ -91,13 +94,17 @@ export function buildGlobalRoutines(
     for (const routine of batch.routines) {
       if (seen.has(routine.id)) continue;
       seen.add(routine.id);
+      const watchError =
+        routine.watchState?.outcome === "failed" ? (routine.watchState.detail ?? null) : null;
       items.push({
         routine,
         botId: batch.botId,
         botName,
         bot,
-        isRunning: routine.active && runningBotIds.has(batch.botId),
+        isRunning:
+          Boolean(routine.activeRunId) || (routine.active && runningBotIds.has(batch.botId)),
         lastRunStatus: statusByBotId.get(batch.botId) ?? null,
+        lastRunError: watchError,
       });
     }
   }
