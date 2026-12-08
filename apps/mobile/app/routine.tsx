@@ -62,13 +62,14 @@ export default function RoutineDetail() {
   const sideInsets = useSideInsets();
   const tokens = useMobileTokens();
   const { t } = useLingui();
-  const { botId, botName, routineId, origin, copyOf } = useLocalSearchParams<{
+  const { botId, botName, routineId, origin, copyOf, mode } = useLocalSearchParams<{
     botId?: string;
     botName?: string;
     routineId?: string;
     origin?: string;
     /** A new routine that starts as a copy of this one, usually another member's. */
     copyOf?: string;
+    mode?: string;
   }>();
   const router = useRouter();
   const deletionContext = useMemo(() => ({ active: false }), [botId, routineId]);
@@ -88,7 +89,7 @@ export default function RoutineDetail() {
     readSinceShown,
     failedSinceShown,
   } = useBotRoutines(botId ?? "");
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(mode === "edit");
   const routine = routines?.find((item) => item.id === routineId) ?? null;
   const copySource = (copyOf && routines?.find((item) => item.id === copyOf)) || null;
   const template = copySource
