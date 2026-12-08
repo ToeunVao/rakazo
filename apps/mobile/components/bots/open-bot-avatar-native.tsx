@@ -130,6 +130,7 @@ export const OpenBotAvatarNative = memo(function OpenBotAvatarNative({
   const pathById = new Map(frame.paths.map((item) => [item.id, item]));
   // Static fallback styling for glass/fluffy materials on native (no WebGL/DOM).
   const bodyOpacity = config.material === "glass" ? 0.84 : 1;
+  const svgMatrix = (m: readonly number[]) => `matrix(${m.join(" ")})`;
 
   return (
     <View
@@ -137,13 +138,13 @@ export const OpenBotAvatarNative = memo(function OpenBotAvatarNative({
       style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}
     >
       <Svg width={size} height={size} viewBox="0 0 100 100">
-        <G matrix={frame.root}>
+        <G transform={svgMatrix(frame.root)}>
           {frame.shapes.map((shape) => {
             if (shape.kind === "slice") {
               const path = pathById.get(shape.path);
               if (!path) return null;
               return (
-                <G key={shape.key} matrix={shape.matrix}>
+                <G key={shape.key} transform={svgMatrix(shape.matrix)}>
                   <Path
                     d={path.d}
                     fill={frame.color}
@@ -155,7 +156,7 @@ export const OpenBotAvatarNative = memo(function OpenBotAvatarNative({
             }
             if (shape.kind === "eye") {
               return (
-                <G key={shape.key} matrix={shape.matrix}>
+                <G key={shape.key} transform={svgMatrix(shape.matrix)}>
                   {shape.mark.shape === "pill" ? (
                     <Rect
                       x={shape.mark.x}
@@ -181,7 +182,7 @@ export const OpenBotAvatarNative = memo(function OpenBotAvatarNative({
               );
             }
             return (
-              <G key={shape.key} matrix={shape.matrix}>
+              <G key={shape.key} transform={svgMatrix(shape.matrix)}>
                 <Path d={shape.d} fill={shape.fill} />
               </G>
             );
