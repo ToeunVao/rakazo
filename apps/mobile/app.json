@@ -143,7 +143,7 @@
     },
     "ios": {
       "bundleIdentifier": "com.sedabuy.ai",
-      "buildNumber": "6",
+      "buildNumber": "7",
       "supportsTablet": true,
       "icon": "./assets/app-icons/default.png",
       "config": {
@@ -167,7 +167,7 @@
     "android": {
       "blockedPermissions": ["android.permission.READ_MEDIA_VISUAL_USER_SELECTED"],
       "package": "com.sedabuy.ai",
-      "versionCode": 6,
+      "versionCode": 7,
       "softwareKeyboardLayoutMode": "resize",
       "icon": "./assets/icon.png",
       "adaptiveIcon": {

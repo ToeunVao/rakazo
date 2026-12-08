@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  copyFile,
   mkdir,
   open,
   readFile,
@@ -185,6 +186,23 @@ function schemaSupportsAppRollback(errorOutput: string): {
   return { allowed: true, reason: null };
 }
 
+const UPDATER_IMAGE_TAG_ENV = "RAKAZO_UPDATER_IMAGE_TAG";
+const PREVIOUS_UPDATER_IMAGE_TAG_ENV = "RAKAZO_PREVIOUS_UPDATER_IMAGE_TAG";
+
+interface DeploymentLockRecord {
+  updateId: string;
+  pid: number;
+  startedAt: string;
+  fromTag: string;
+  previousUpdaterTag: string | null;
+  configSnapshotDir: string | null;
+}
+
+interface ComposeConfigSnapshot {
+  dir: string;
+  files: Array<{ source: string; backup: string }>;
+}
+
 export function createManagedUpdater(deps: ManagedUpdateDeps) {
   const { config, run, logger } = deps;
   const updateRepo = config.updateRepo ?? OFFICIAL_REPO_URL;
@@ -192,10 +210,87 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
   const backupDir = config.backupDir ?? path.posix.join(config.deployDir, "backups");
   const stateFile =
     config.stateFile ?? path.posix.join(config.deployDir, ".rakazo-updater-state.json");
+  const lockFile = `${stateFile}.lock`;
 
   let lastUpdate: AdminServerUpdateResult | null = null;
   let activePromise: Promise<AdminServerUpdateResult> | null = null;
   let stateLoaded = false;
+
+  async function acquireDeploymentLock(payload: DeploymentLockRecord): Promise<boolean> {
+    try {
+      await mkdir(path.posix.dirname(lockFile), { recursive: true });
+      const handle = await open(lockFile, "wx", 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(payload, null, 2), { encoding: "utf8" });
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "EEXIST") {
+        return false;
+      }
+      logger?.warn("failed to create deployment lockfile", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return true;
+    }
+  }
+
+  async function releaseDeploymentLock(): Promise<void> {
+    await bestEffort("remove deployment lockfile", unlink(lockFile));
+  }
+
+  async function snapshotComposeConfig(updateId: string): Promise<ComposeConfigSnapshot | null> {
+    const snapshotDir = path.posix.join(backupDir, "config-snapshots", safeFileSegment(updateId));
+    const files: Array<{ source: string; backup: string }> = [];
+    try {
+      await mkdir(snapshotDir, { recursive: true, mode: 0o700 });
+      const candidates = [config.envFile, ...config.composeFiles];
+      for (let i = 0; i < candidates.length; i += 1) {
+        const rawPath = candidates[i];
+        if (!rawPath) continue;
+        const resolved = path.isAbsolute(rawPath)
+          ? rawPath
+          : path.posix.join(config.deployDir, rawPath);
+        try {
+          await stat(resolved);
+        } catch {
+          continue;
+        }
+        const backupPath = path.posix.join(
+          snapshotDir,
+          `${i}-${safeFileSegment(path.posix.basename(resolved))}`,
+        );
+        await copyFile(resolved, backupPath);
+        files.push({ source: resolved, backup: backupPath });
+      }
+      return files.length > 0 ? { dir: snapshotDir, files } : null;
+    } catch (error) {
+      logger?.warn("failed to snapshot compose configuration", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+      return null;
+    }
+  }
+
+  async function restoreComposeConfig(snapshot: ComposeConfigSnapshot | null): Promise<boolean> {
+    if (!snapshot) return true;
+    let allRestored = true;
+    for (const entry of snapshot.files) {
+      try {
+        await copyFile(entry.backup, entry.source);
+      } catch (error) {
+        allRestored = false;
+        logger?.warn("failed to restore compose configuration file", {
+          source: entry.source,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
+    }
+    return allRestored;
+  }
 
   async function readPersistedState(): Promise<AdminServerUpdateResult | null> {
     try {
@@ -232,6 +327,16 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
   async function loadInitialState(): Promise<AdminServerUpdateResult | null> {
     if (stateLoaded) return lastUpdate;
     stateLoaded = true;
+    let staleLockDetected = false;
+    if (!deps.isBusy()) {
+      try {
+        await stat(lockFile);
+        staleLockDetected = true;
+        await releaseDeploymentLock();
+      } catch {
+        // No stale lockfile present.
+      }
+    }
     const persisted = await readPersistedState();
     if (!persisted) return null;
     if (!deps.isBusy() && (persisted.status === "queued" || persisted.status === "running")) {
@@ -240,7 +345,9 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         status: "failed",
         finishedAt: new Date().toISOString(),
         error: "Updater restarted before the update completed.",
-        message: "The previous update was interrupted when the updater restarted.",
+        message: staleLockDetected
+          ? "The previous update was interrupted when the updater restarted. Stale deployment lock was cleared; verify running service digests before retrying."
+          : "The previous update was interrupted when the updater restarted.",
       };
       await writePersistedState(recovered);
       return recovered;
@@ -465,14 +572,28 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         }
       }
 
-      // 3. Check that the previous image is retained locally before mutating anything.
+      // 3. Check that the previous image is retained locally and capture its exact digest before mutating anything.
       const prevInspect = await runStep(
         "inspect",
         `Verify previous image ${tags.currentTag} is cached locally`,
         "docker",
-        ["image", "inspect", imageRef(config.image, tags.currentTag)],
+        [
+          "image",
+          "inspect",
+          "--format",
+          "{{json .RepoDigests}}",
+          imageRef(config.image, tags.currentTag),
+        ],
       );
       const previousImageCached = prevInspect.ok;
+      let previousAppPin = tags.currentTag;
+      if (prevInspect.ok && !tags.currentTag.includes("@sha256:")) {
+        const prevDigest = extractRepoDigest(config.image, prevInspect.stdout);
+        if (prevDigest.ok && prevDigest.digest) {
+          previousAppPin = `${tags.currentTag}@${prevDigest.digest}`;
+        }
+      }
+      const previousUpdaterTag = readEnvAssignment(envContents, UPDATER_IMAGE_TAG_ENV) || null;
 
       // 4. Create and verify a PostgreSQL backup BEFORE running migrations or recreating containers.
       record.message = "Creating pre-update PostgreSQL backup.";
@@ -559,16 +680,26 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
       record.backupPath = backupPath;
       await writePersistedState(record);
 
+      // 4b. Snapshot previous Compose configuration and .env so rollback restores exact files.
+      const composeSnapshot = await snapshotComposeConfig(record.id);
+
       // 5. Persist target tag (digest-pinned when pulled from a registry) and retain previous tag in .env.
-      const revertAssignments = {
-        [IMAGE_TAG_ENV]: tags.currentTag,
-        [PREVIOUS_IMAGE_TAG_ENV]: tags.previousTag ?? tags.currentTag,
+      const revertAssignments: Record<string, string> = {
+        [IMAGE_TAG_ENV]: previousAppPin,
+        [PREVIOUS_IMAGE_TAG_ENV]: tags.previousTag ?? previousAppPin,
       };
-      await deps.writeEnvAssignments({
+      if (previousUpdaterTag) {
+        revertAssignments[UPDATER_IMAGE_TAG_ENV] = previousUpdaterTag;
+      }
+      const nextAssignments: Record<string, string> = {
         ...missingSecretAssignments(envContents),
         [IMAGE_TAG_ENV]: pinnedTag,
-        [PREVIOUS_IMAGE_TAG_ENV]: tags.currentTag,
-      });
+        [PREVIOUS_IMAGE_TAG_ENV]: previousAppPin,
+      };
+      if (previousUpdaterTag) {
+        nextAssignments[PREVIOUS_UPDATER_IMAGE_TAG_ENV] = previousUpdaterTag;
+      }
+      await deps.writeEnvAssignments(nextAssignments);
 
       // 6. Run Rakazo migrations (preserving -- deferred) and recreate services with --wait.
       record.message = `Applying migrations and rolling out ${latest.tag}.`;
@@ -582,7 +713,57 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         { [IMAGE_TAG_ENV]: pinnedTag, GIT_SHA: latest.commit },
       );
 
-      if (recreateResult.ok) {
+      let uniformVersionsOk = recreateResult.ok;
+      let rolloutFailureOutput = recreateResult.output;
+      if (recreateResult.ok && run === runHostCommand) {
+        const expectedImageRes = await run(
+          "docker",
+          ["image", "inspect", "--format", "{{.Id}}", imageRef(config.image, pinnedTag)],
+          { cwd: config.deployDir, timeoutMs: STEP_TIMEOUT_MS.inspect ?? 30_000 },
+        );
+        const expectedImageId = expectedImageRes.ok ? expectedImageRes.stdout.trim() : "";
+        const observedIds = new Map<string, string>();
+        for (const service of config.updateServices) {
+          const cidRes = await run("docker", [...baseArgs, "ps", "-q", service], {
+            cwd: config.deployDir,
+            timeoutMs: STEP_TIMEOUT_MS.inspect ?? 30_000,
+            env: { COMPOSE_PROJECT_NAME: config.projectName },
+          });
+          const cid = cidRes.ok ? cidRes.stdout.trim().split(/\s+/)[0] : "";
+          if (!cid) {
+            observedIds.set(service, "missing");
+            continue;
+          }
+          const imgRes = await run("docker", ["inspect", "--format", "{{.Image}}", cid], {
+            cwd: config.deployDir,
+            timeoutMs: STEP_TIMEOUT_MS.inspect ?? 30_000,
+          });
+          observedIds.set(service, imgRes.ok ? imgRes.stdout.trim() : "unknown");
+        }
+        const uniqueIds = new Set(observedIds.values());
+        const mismatch =
+          uniqueIds.size !== 1 ||
+          uniqueIds.has("missing") ||
+          uniqueIds.has("unknown") ||
+          (expectedImageId.length > 0 && !uniqueIds.has(expectedImageId));
+        const summary = [...observedIds.entries()].map(([svc, id]) => `${svc}=${id}`).join(", ");
+        record.steps.push({
+          id: "verify-versions",
+          label: "Verify all services run the exact candidate image digest",
+          ok: !mismatch,
+          exitCode: mismatch ? 1 : 0,
+          output: mismatch
+            ? `Mixed or unexpected service versions detected (${summary}; expected=${expectedImageId}).`
+            : `All services verified on uniform image (${summary}).`,
+        });
+        await writePersistedState(record);
+        if (mismatch) {
+          uniformVersionsOk = false;
+          rolloutFailureOutput = `Mixed service versions detected after rollout: ${summary}`;
+        }
+      }
+
+      if (uniformVersionsOk) {
         record.status = "succeeded";
         record.message = `Updated to ${latest.tag} (${pinnedTag}). Backup saved at ${backupPath}.`;
         await bestEffort(
@@ -592,17 +773,21 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         return record;
       }
 
-      // 7. Rollout failed: restore .env pin and roll back app image ONLY if schema supports it.
-      // Never automatically restore a database snapshot over live data.
+      // 7. Rollout failed: restore previous Compose config + .env pins (app & updater) and roll back
+      // ONLY if schema supports it. Never automatically restore a database snapshot over live data.
       await bestEffort(
-        "restore previous image tag in .env",
+        "restore previous compose configuration",
+        restoreComposeConfig(composeSnapshot),
+      );
+      await bestEffort(
+        "restore previous image tags in .env",
         deps.writeEnvAssignments(revertAssignments),
       );
-      const schemaCheck = schemaSupportsAppRollback(recreateResult.output);
+      const schemaCheck = schemaSupportsAppRollback(rolloutFailureOutput);
       if (!previousImageCached) {
         record.status = "failed";
         record.error = `Rollout of ${latest.tag} failed.`;
-        record.rollbackSkippedReason = `Previous image ${tags.currentTag} was not cached locally; automatic image rollback was skipped.`;
+        record.rollbackSkippedReason = `Previous image ${previousAppPin} was not cached locally; automatic image rollback was skipped.`;
         record.message = `${record.error} ${record.rollbackSkippedReason} Pre-update backup remains at ${backupPath} and was not automatically restored.`;
         return record;
       }
@@ -614,24 +799,28 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         return record;
       }
 
-      record.message = `Rollout failed; rolling back application image to ${tags.currentTag}.`;
+      record.message = `Rollout failed; rolling back application image to ${previousAppPin}.`;
       await writePersistedState(record);
+      const recoverEnv: Record<string, string> = { [IMAGE_TAG_ENV]: previousAppPin };
+      if (previousUpdaterTag) {
+        recoverEnv[UPDATER_IMAGE_TAG_ENV] = previousUpdaterTag;
+      }
       const recoverResult = await runStep(
         "recover",
-        `Roll back application image to ${tags.currentTag}`,
+        `Roll back application image to ${previousAppPin}`,
         "docker",
         up.args,
-        { [IMAGE_TAG_ENV]: tags.currentTag },
+        recoverEnv,
       );
       if (recoverResult.ok) {
         record.status = "rolled_back";
         record.rolledBack = true;
         record.error = `Rollout of ${latest.tag} failed health checks.`;
-        record.message = `Rollout of ${latest.tag} failed; rolled back application image to ${tags.currentTag}. Database backup remains at ${backupPath} (not automatically restored).`;
+        record.message = `Rollout of ${latest.tag} failed; rolled back application image to ${previousAppPin}. Database backup remains at ${backupPath} (not automatically restored).`;
       } else {
         record.status = "failed";
         record.rolledBack = false;
-        record.error = `Rollout of ${latest.tag} failed and automatic rollback to ${tags.currentTag} also failed.`;
+        record.error = `Rollout of ${latest.tag} failed and automatic rollback to ${previousAppPin} also failed.`;
         record.message = `${record.error} Manual intervention is required. Database backup remains at ${backupPath} (not automatically restored).`;
       }
       return record;
@@ -644,6 +833,7 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
       record.finishedAt = new Date().toISOString();
       deps.setBusy(false);
       activePromise = null;
+      await releaseDeploymentLock();
       await writePersistedState(record);
     }
   }
@@ -671,12 +861,25 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
     const startedBy: AdminServerUpdateActor = actorParsed.data;
     const envContents = await deps.readEnvFile();
     const tags = readTagState(envContents);
+    const updateId = randomUUID();
+    const startedAt = new Date().toISOString();
+    const lockAcquired = await acquireDeploymentLock({
+      updateId,
+      pid: process.pid,
+      startedAt,
+      fromTag: tags.currentTag,
+      previousUpdaterTag: readEnvAssignment(envContents, UPDATER_IMAGE_TAG_ENV) || null,
+      configSnapshotDir: path.posix.join(backupDir, "config-snapshots", safeFileSegment(updateId)),
+    });
+    if (!lockAcquired) {
+      throw new UpdateRefused("An update lock is already held by another deployment.");
+    }
 
     deps.setBusy(true);
     const initial: AdminServerUpdateResult = {
-      id: randomUUID(),
+      id: updateId,
       status: "queued",
-      startedAt: new Date().toISOString(),
+      startedAt,
       finishedAt: null,
       startedBy,
       fromVersion: tags.currentTag,
