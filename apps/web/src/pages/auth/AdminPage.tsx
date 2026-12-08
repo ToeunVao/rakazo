@@ -77,6 +77,13 @@ export function AdminPage() {
                     className="text-muted-foreground rtl:rotate-180"
                   />
                 </Link>
+                <Link to="/admin/updates" className={linkClass}>
+                  <Trans>Server updates</Trans>
+                  <ChevronRight
+                    aria-hidden="true"
+                    className="text-muted-foreground rtl:rotate-180"
+                  />
+                </Link>
               </nav>
             </>
           )}

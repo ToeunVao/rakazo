@@ -14,7 +14,7 @@ import {
 } from "@rakazo/core";
 import { mcpServerStatusLabel } from "@rakazo/i18n/plugin-catalog";
 import { useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "react-native";
 import { BotAvatar } from "../../components/bots/bot-avatar";
 import { McpHeaderGroup } from "../../components/integrations/mcp-header-group";
@@ -85,6 +85,7 @@ function McpServerScreen({ id }: { id: string }) {
   };
   const [edits, setEdits] = useState<Partial<Draft>>({});
   const [advancedOpen, setAdvancedOpen] = useState(false);
+  const autoOpenedAdvanced = useRef(false);
   const [toolsOpen, setToolsOpen] = useState(false);
   const toolCount = manageable && server?.health.status === "ok" ? server.health.toolCount : null;
   // Listing can start a server. Use the server's probe deadline and fetch only on demand.
@@ -219,6 +220,12 @@ function McpServerScreen({ id }: { id: string }) {
   }
 
   const state = server ? mcpServerConnection(server) : null;
+  useEffect(() => {
+    if (state === "needs_client" && !autoOpenedAdvanced.current) {
+      autoOpenedAdvanced.current = true;
+      setAdvancedOpen(true);
+    }
+  }, [state]);
   return (
     <ScrollView
       style={[styles.screen, sideInsets]}
@@ -394,6 +401,8 @@ function McpServerScreen({ id }: { id: string }) {
                 busy={busy}
                 personal={personal}
                 savedClients={oauthClientsQuery.data}
+                redirectUri={server.oauthRedirectUri}
+                oauthAuthorizationServer={server.oauthAuthorizationServer}
               />
               <SettingsGroup>
                 <SettingsSwitch

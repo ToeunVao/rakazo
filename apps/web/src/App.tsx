@@ -108,6 +108,9 @@ const AdminPluginsPage = lazyComponent(() =>
 const AdminAccessPage = lazyComponent(() =>
   import("./pages/auth/AdminAccessPage").then((module) => module.AdminAccessPage),
 );
+const AdminUpdatesPage = lazyComponent(() =>
+  import("./pages/auth/AdminUpdatesPage").then((module) => module.AdminUpdatesPage),
+);
 const NavLinkPage = lazyComponent(() =>
   import("./pages/NavLinkPage").then((module) => module.NavLinkPage),
 );
@@ -483,6 +486,16 @@ function SessionApp() {
                 path="/admin/access"
                 element={
                   user ? <AdminAccessPage /> : <Navigate to="/sign-in?next=/admin/access" replace />
+                }
+              />
+              <Route
+                path="/admin/updates"
+                element={
+                  user ? (
+                    <AdminUpdatesPage />
+                  ) : (
+                    <Navigate to="/sign-in?next=/admin/updates" replace />
+                  )
                 }
               />
               <Route

@@ -87,6 +87,7 @@ import {
   startModelConnect,
 } from "../models/model-connect-analytics.js";
 import type { RouterDeps } from "../router.js";
+import { createAdminUpdatesService } from "./admin-updates.js";
 import type { RouterContext } from "./context.js";
 import { HEARTBEAT, meDto, mergeStreams, withHeartbeats } from "./shared.js";
 
@@ -99,6 +100,7 @@ const defaultAutoReviewPreference = { enabled: true, skipApprovals: false };
 export function accountRoutes(ctx: RouterContext) {
   const { deps, os, authed } = ctx;
   const releaseFreshness = createReleaseFreshness({ revision: deps.env?.gitSha });
+  const adminUpdates = createAdminUpdatesService(deps);
   const preferencesChanged = (userId: string) =>
     deps.events.publishSpaceChange?.(accountPreferencesChangesScope(userId), "preferences");
 
@@ -374,6 +376,14 @@ export function accountRoutes(ctx: RouterContext) {
       apply: authed.updater.apply.handler(() => {
         throw new ORPCError("FORBIDDEN");
       }),
+    },
+    adminUpdates: {
+      status: authed.adminUpdates.status.handler(({ context }) =>
+        adminUpdates.status(context.actor.userId),
+      ),
+      start: authed.adminUpdates.start.handler(({ context }) =>
+        adminUpdates.start({ userId: context.actor.userId, email: context.actor.email }),
+      ),
     },
     approvalRules: {
       effective: authed.approvalRules.effective.handler(async ({ context }) => {

@@ -1,6 +1,11 @@
+import { ph } from "@lingui/core/macro";
 import { useLingui } from "@lingui/react/macro";
 import type { McpOAuthClientSummary } from "@rakazo/contracts";
+import { mcpOAuthIssuerHint } from "@rakazo/core";
 import { useRouter } from "expo-router";
+import { native } from "../../lib/native/native";
+import { openExternalUrl } from "../../lib/platform/open-url";
+import { NativeSymbol } from "../native/native-symbol";
 import {
   SettingsGroup,
   SettingsInputRow,
@@ -8,6 +13,7 @@ import {
   SettingsSwitch,
 } from "../settings/settings-group";
 import { MenuPicker } from "../ui/menu-picker";
+import { useCopyConfirmation } from "./mcp-oauth-client-setup";
 
 type McpOAuthClientDraft = {
   oauthClientRefId: string | null;
@@ -37,6 +43,8 @@ export function McpOAuthClientGroup({
   busy,
   personal,
   savedClients,
+  redirectUri,
+  oauthAuthorizationServer,
 }: {
   draft: McpOAuthClientDraft;
   edit: (patch: Partial<McpOAuthClientDraft>) => void;
@@ -44,13 +52,52 @@ export function McpOAuthClientGroup({
   personal: boolean;
   /** Unread, as from an API without saved OAuth clients, offers none and none to save. */
   savedClients: McpOAuthClientSummary[] | undefined;
+  redirectUri?: string | null;
+  oauthAuthorizationServer?: string | null;
 }) {
   const router = useRouter();
   const { t } = useLingui();
+  const [copiedRedirect, copy] = useCopyConfirmation();
+  const issuerHint = mcpOAuthIssuerHint(oauthAuthorizationServer ?? null);
   // compat-shim(after v0.20.0): an older API lists no saved clients, so none is offered or saved.
   const saved = personal ? savedClients : undefined;
   return (
     <SettingsGroup label={t`OAuth client`}>
+      {redirectUri ? (
+        <SettingsRow
+          key="redirect-uri"
+          accessibilityRole="button"
+          accessibilityLabel={copiedRedirect ? t`Copied` : t`Copy redirect URI`}
+          title={t`Redirect URI`}
+          detail={redirectUri}
+          trailing={
+            <NativeSymbol
+              ios={copiedRedirect ? "checkmark" : "doc.on.doc"}
+              android={copiedRedirect ? "checkmark" : "copy-outline"}
+              color={native.tertiaryLabel}
+              size={15}
+            />
+          }
+          onPress={() => copy(redirectUri)}
+        />
+      ) : null}
+      {issuerHint?.helpUrl ? (
+        <SettingsRow
+          key="issuer-help"
+          accessibilityRole="link"
+          title={t`Create ${ph({ name: issuerHint.name })} OAuth client`}
+          tinted
+          trailing={
+            <NativeSymbol
+              ios="arrow.up.right"
+              android="open-outline"
+              color={native.tertiaryLabel}
+              size={15}
+            />
+          }
+          onPress={() => void openExternalUrl(issuerHint.helpUrl)}
+        />
+      ) : null}
       {saved?.length ? (
         <MenuPicker
           key="saved-client"

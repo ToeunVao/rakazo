@@ -449,7 +449,6 @@ it("offers the OAuth client fields instead of a sign-in the server would refuse"
   await render();
   expect(container.textContent).toContain("Needs an OAuth client ID");
   expect(container.textContent).not.toContain("Connect");
-  await tap("Advanced: In use");
   expect(container.querySelector('input[aria-label="OAuth client ID (optional)"]')).not.toBeNull();
 });
 

@@ -1175,7 +1175,7 @@ describe("mobile API sign-in and account", () => {
     const store = new Map<string, string>([["rakazo.session_token", "session-token"]]);
     mockSecureStore(store);
     await saveServerSession(
-      "http://127.0.0.1:3100",
+      "https://ai.sedabuy.com",
       {},
       {
         token: "kept-token",
@@ -1190,14 +1190,14 @@ describe("mobile API sign-in and account", () => {
 
     await signOut();
 
-    await expect(loadServerSession("http://127.0.0.1:3100")).resolves.toEqual({
+    await expect(loadServerSession("https://ai.sedabuy.com")).resolves.toEqual({
       ok: true,
       value: null,
     });
     expect(pendingSignOutRecords(store)).toEqual(
       expect.arrayContaining([
-        { apiBase: "http://127.0.0.1:3100", token: "session-token" },
-        { apiBase: "http://127.0.0.1:3100", token: "kept-token" },
+        { apiBase: "https://ai.sedabuy.com", token: "session-token" },
+        { apiBase: "https://ai.sedabuy.com", token: "kept-token" },
       ]),
     );
   });
@@ -1634,7 +1634,7 @@ describe("mobile API sign-in and account", () => {
     const delivering = flushPendingSignOut(true);
     await fetchStarted;
     await savePendingSignOut({
-      apiBase: "http://127.0.0.1:3100",
+      apiBase: "https://ai.sedabuy.com",
       token: "token-b",
       headers: {},
       recordedAt: Date.now(),
