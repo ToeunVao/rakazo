@@ -305,7 +305,7 @@ describe("mobile API server and Space selection", () => {
       await expect(first).resolves.toMatchObject({ ok: false });
       await expect(second).resolves.toMatchObject({ ok: true });
       expect(currentApiBase()).toBe(
-        change === "save" ? "https://third-server.example" : "http://127.0.0.1:3100",
+        change === "save" ? "https://third-server.example" : "https://ai.sedabuy.com",
       );
       expect(store.has("rakazo.session_token")).toBe(false);
       expect(pendingSignOutRecords(store)).toEqual([]);
@@ -423,7 +423,7 @@ describe("mobile API server and Space selection", () => {
         expect(result).toMatchObject({ ok: true });
         expect(store.has("rakazo.session_token")).toBe(false);
         expect(pendingSignOutRecords(store)).toEqual([]);
-        await expect(loadServerSession("http://127.0.0.1:3100")).resolves.toMatchObject({
+        await expect(loadServerSession("https://ai.sedabuy.com")).resolves.toMatchObject({
           value: { token: "token-b" },
         });
       } else {
@@ -783,7 +783,7 @@ describe("mobile API server and Space selection", () => {
       String(url).endsWith("/api/auth/sign-in/email"),
     );
     expect(signIns.map(([url]) => url)).toEqual([`${currentApiBase()}/api/auth/sign-in/email`]);
-    expect(currentApiBase()).toBe("http://127.0.0.1:3100");
+    expect(currentApiBase()).toBe("https://ai.sedabuy.com");
     expect(await authHeaders(null)).toMatchObject({ authorization: "Bearer token-c" });
     await resetApiBase();
   });
@@ -1161,7 +1161,7 @@ describe("mobile API server and Space selection", () => {
     // Stale deleted id is cleared even while the replacement write stays locked.
     expect(storage.has("rakazo.space_id")).toBe(false);
     expect(storage.get("rakazo.space_rollback")).toBe(
-      JSON.stringify({ apiBase: "http://127.0.0.1:3100", spaceId: "space-personal" }),
+      JSON.stringify({ apiBase: "https://ai.sedabuy.com", spaceId: "space-personal" }),
     );
 
     vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
@@ -1212,7 +1212,7 @@ describe("mobile API server and Space selection", () => {
       ["rakazo.space_id", "space-deleted"],
       [
         "rakazo.space_rollback",
-        JSON.stringify({ apiBase: "http://127.0.0.1:3100", spaceId: "space-personal" }),
+        JSON.stringify({ apiBase: "https://ai.sedabuy.com", spaceId: "space-personal" }),
       ],
     ]);
     vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => storage.get(key) ?? null);
@@ -1230,7 +1230,7 @@ describe("mobile API server and Space selection", () => {
     expect(restartedApi.selectedSpaceId()).toBe("space-personal");
     expect(storage.has("rakazo.space_id")).toBe(false);
     expect(storage.get("rakazo.space_rollback")).toBe(
-      JSON.stringify({ apiBase: "http://127.0.0.1:3100", spaceId: "space-personal" }),
+      JSON.stringify({ apiBase: "https://ai.sedabuy.com", spaceId: "space-personal" }),
     );
   });
 
@@ -1270,7 +1270,7 @@ describe("mobile API server and Space selection", () => {
   });
 
   it("does not let a stale rollback override a saved deleted-space fallback", async () => {
-    const apiBase = "http://127.0.0.1:3100";
+    const apiBase = "https://ai.sedabuy.com";
     const storage = new Map<string, string>([
       ["rakazo.space_id", "space-deleted"],
       ["rakazo.space_rollback", JSON.stringify({ apiBase, spaceId: "space-old" })],
@@ -1306,7 +1306,7 @@ describe("mobile API server and Space selection", () => {
   });
 
   it("does not write SPACE_KEY beside a stale rollback when neutralization fails", async () => {
-    const apiBase = "http://127.0.0.1:3100";
+    const apiBase = "https://ai.sedabuy.com";
     const storage = new Map<string, string>([
       ["rakazo.space_id", "space-deleted"],
       ["rakazo.space_rollback", JSON.stringify({ apiBase, spaceId: "space-old" })],
@@ -1744,7 +1744,7 @@ describe("mobile API server and Space selection", () => {
       "x-rakazo-space-id": "space-support",
     });
     expect(storage.get("rakazo.space_rollback")).toBe(
-      JSON.stringify({ apiBase: "http://127.0.0.1:3100", spaceId: "space-support" }),
+      JSON.stringify({ apiBase: "https://ai.sedabuy.com", spaceId: "space-support" }),
     );
 
     vi.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
@@ -1765,7 +1765,7 @@ describe("mobile API server and Space selection", () => {
       ["rakazo.api_base", "https://second-server.example"],
       [
         "rakazo.space_rollback",
-        JSON.stringify({ apiBase: "http://127.0.0.1:3100", spaceId: "space-support" }),
+        JSON.stringify({ apiBase: "https://ai.sedabuy.com", spaceId: "space-support" }),
       ],
     ]);
     vi.mocked(SecureStore.getItemAsync).mockImplementation(async (key) => storage.get(key) ?? null);
