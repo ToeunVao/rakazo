@@ -1,6 +1,8 @@
 import { oc } from "@orpc/contract";
 import * as z from "zod";
 import {
+  AdminServerUpdatesStartOutputSchema,
+  AdminServerUpdatesStatusSchema,
   DeploymentSettingsSchema,
   ServerUpdateCheckSchema,
   ServerUpdateRequestSchema,
@@ -30,5 +32,13 @@ export const serverRpc = {
     status: oc.output(ServerUpdateStatusSchema),
     check: oc.input(ServerUpdateRequestSchema).output(ServerUpdateCheckSchema),
     apply: oc.input(ServerUpdateRequestSchema).output(ServerUpdateRunSchema),
+  },
+  /**
+   * Server-owner one-click updates from the operator's fixed repository and release channel.
+   * Inputs are strictly empty so the browser can never supply a branch, image, command, or path.
+   */
+  adminUpdates: {
+    status: oc.output(AdminServerUpdatesStatusSchema),
+    start: oc.input(z.object({}).strict()).output(AdminServerUpdatesStartOutputSchema),
   },
 };

@@ -1,0 +1,510 @@
+import { randomUUID } from "node:crypto";
+import { mkdir, open, readFile, rename, stat, unlink, writeFile } from "node:fs/promises";
+import path from "node:path";
+import type { AdminServerUpdateActor, AdminServerUpdateResult } from "@rakazo/contracts";
+import { AdminServerUpdateActorSchema, AdminServerUpdateResultSchema } from "@rakazo/contracts";
+import {
+  commitImageTag,
+  composeUpArgv,
+  IMAGE_TAG_ENV,
+  imageRef,
+  OFFICIAL_REPO_URL,
+  PREVIOUS_IMAGE_TAG_ENV,
+  parseLsRemoteReleases,
+  selectLatestRelease,
+} from "@rakazo/core";
+import type { Logger } from "@rakazo/logging";
+import { bestEffort } from "@rakazo/logging";
+import type { CommandResult, UpdaterCommandRunner } from "./index.js";
+import { pruneUpdateImages } from "./runtime-state.js";
+import type { UpdaterConfig } from "./updater-logic.js";
+import {
+  missingSecretAssignments,
+  readEnvAssignment,
+  readTagState,
+  UpdateRefused,
+} from "./updater-logic.js";
+
+const STEP_TIMEOUT_MS: Record<string, number> = {
+  resolve: 30_000,
+  pull: 600_000,
+  inspect: 30_000,
+  backup: 600_000,
+  recreate: 5_400_000,
+  recover: 5_400_000,
+};
+
+export interface ManagedUpdateDeps {
+  config: UpdaterConfig;
+  run: UpdaterCommandRunner;
+  logger?: Logger;
+  readEnvFile: () => Promise<string>;
+  writeEnvAssignments: (assignments: Record<string, string>) => Promise<void>;
+  isBusy: () => boolean;
+  setBusy: (busy: boolean) => void;
+  /** Optional hook to write a backup file during pg_dump (overridable in unit tests). */
+  backupDatabase?: (input: {
+    composeBaseArgs: string[];
+    postgresUser: string;
+    postgresDb: string;
+    outputPath: string;
+  }) => Promise<CommandResult>;
+}
+
+export interface ManagedUpdateState {
+  running: boolean;
+  currentTag: string;
+  previousTag: string | null;
+  image: string;
+  updateRepo: string;
+  updateChannel: "stable";
+  lastUpdate: AdminServerUpdateResult | null;
+}
+
+function composeBaseArgs(config: UpdaterConfig): string[] {
+  const args = ["compose", "--project-name", config.projectName, "--env-file", config.envFile];
+  for (const file of config.composeFiles) {
+    args.push("--file", file);
+  }
+  return args;
+}
+
+function safeFileSegment(value: string): string {
+  return value.replace(/[^a-zA-Z0-9._-]/g, "_").slice(0, 64);
+}
+
+/**
+ * Checks whether the failed compose output indicates an irreversible / incompatible schema state
+ * where rolling back only the application image would be unsafe. Rakazo's standard migration flow
+ * keeps first-pass migrations backward-compatible with the previous release and holds destructive
+ * drops back as `-- deferred`, so rollback of the app image is safe unless an explicit schema
+ * incompatibility marker is present.
+ */
+function schemaSupportsAppRollback(errorOutput: string): {
+  allowed: boolean;
+  reason: string | null;
+} {
+  if (/irreversible migration|schema rollback blocked|cannot roll back schema/i.test(errorOutput)) {
+    return {
+      allowed: false,
+      reason:
+        "The migration reported a non-backward-compatible schema change; automatic application-image rollback was skipped.",
+    };
+  }
+  return { allowed: true, reason: null };
+}
+
+export function createManagedUpdater(deps: ManagedUpdateDeps) {
+  const { config, run, logger } = deps;
+  const updateRepo = config.updateRepo ?? OFFICIAL_REPO_URL;
+  const updateChannel = config.updateChannel ?? "stable";
+  const backupDir = config.backupDir ?? path.posix.join(config.deployDir, "backups");
+  const stateFile =
+    config.stateFile ?? path.posix.join(config.deployDir, ".rakazo-updater-state.json");
+
+  let lastUpdate: AdminServerUpdateResult | null = null;
+  let activePromise: Promise<AdminServerUpdateResult> | null = null;
+  let stateLoaded = false;
+
+  async function readPersistedState(): Promise<AdminServerUpdateResult | null> {
+    try {
+      const raw = await readFile(stateFile, "utf8");
+      const parsed = AdminServerUpdateResultSchema.safeParse(JSON.parse(raw));
+      if (!parsed.success) return null;
+      return parsed.data;
+    } catch {
+      return null;
+    }
+  }
+
+  async function writePersistedState(record: AdminServerUpdateResult): Promise<void> {
+    lastUpdate = record;
+    const tempPath = `${stateFile}.tmp-${randomUUID()}`;
+    try {
+      await mkdir(path.posix.dirname(stateFile), { recursive: true });
+      const handle = await open(tempPath, "wx", 0o600);
+      try {
+        await handle.writeFile(JSON.stringify(record, null, 2), { encoding: "utf8" });
+        await handle.sync();
+      } finally {
+        await handle.close();
+      }
+      await rename(tempPath, stateFile);
+    } catch (error) {
+      await bestEffort("remove temporary updater state file", unlink(tempPath));
+      logger?.warn("failed to persist updater state", {
+        error: error instanceof Error ? error.message : String(error),
+      });
+    }
+  }
+
+  async function loadInitialState(): Promise<AdminServerUpdateResult | null> {
+    if (stateLoaded) return lastUpdate;
+    stateLoaded = true;
+    const persisted = await readPersistedState();
+    if (!persisted) return null;
+    if (!deps.isBusy() && (persisted.status === "queued" || persisted.status === "running")) {
+      const recovered: AdminServerUpdateResult = {
+        ...persisted,
+        status: "failed",
+        finishedAt: new Date().toISOString(),
+        error: "Updater restarted before the update completed.",
+        message: "The previous update was interrupted when the updater restarted.",
+      };
+      await writePersistedState(recovered);
+      return recovered;
+    }
+    lastUpdate = persisted;
+    return lastUpdate;
+  }
+
+  async function getState(): Promise<ManagedUpdateState> {
+    const persisted = await loadInitialState();
+    const envContents = await deps.readEnvFile();
+    const tags = readTagState(envContents);
+    return {
+      running: deps.isBusy(),
+      currentTag: tags.currentTag,
+      previousTag: tags.previousTag,
+      image: config.image,
+      updateRepo,
+      updateChannel,
+      lastUpdate: persisted,
+    };
+  }
+
+  async function defaultBackupDatabase(input: {
+    composeBaseArgs: string[];
+    postgresUser: string;
+    postgresDb: string;
+    outputPath: string;
+  }): Promise<CommandResult> {
+    await mkdir(path.posix.dirname(input.outputPath), { recursive: true });
+    const dumpResult = await run(
+      "docker",
+      [
+        ...input.composeBaseArgs,
+        "exec",
+        "-T",
+        "postgres",
+        "pg_dump",
+        "-Fc",
+        "-U",
+        input.postgresUser,
+        input.postgresDb,
+      ],
+      {
+        cwd: config.deployDir,
+        timeoutMs: STEP_TIMEOUT_MS.backup ?? 600_000,
+        env: { COMPOSE_PROJECT_NAME: config.projectName },
+      },
+    );
+    if (!dumpResult.ok) return dumpResult;
+    if (dumpResult.stdout.length === 0) {
+      return {
+        ok: false,
+        exitCode: 1,
+        stdout: "",
+        output: "PostgreSQL backup produced an empty dump file.",
+      };
+    }
+    await writeFile(input.outputPath, dumpResult.stdout, { mode: 0o600 });
+    const info = await stat(input.outputPath);
+    if (info.size <= 0) {
+      return {
+        ok: false,
+        exitCode: 1,
+        stdout: "",
+        output: "PostgreSQL backup file is empty after write.",
+      };
+    }
+    return {
+      ok: true,
+      exitCode: 0,
+      stdout: input.outputPath,
+      output: `Backup written to ${input.outputPath} (${info.size} bytes).`,
+    };
+  }
+
+  async function executeManagedUpdate(
+    record: AdminServerUpdateResult,
+  ): Promise<AdminServerUpdateResult> {
+    const baseArgs = composeBaseArgs(config);
+    const composeTarget = {
+      composeFiles: config.composeFiles,
+      envFiles: [config.envFile],
+      projectName: config.projectName,
+      services: config.updateServices,
+    };
+
+    const runStep = async (
+      id: string,
+      label: string,
+      command: "git" | "docker",
+      args: string[],
+      env?: Record<string, string>,
+    ): Promise<CommandResult> => {
+      const result = await run(command, args, {
+        cwd: config.deployDir,
+        timeoutMs: STEP_TIMEOUT_MS[id] ?? 120_000,
+        env: command === "docker" ? { COMPOSE_PROJECT_NAME: config.projectName, ...env } : env,
+      });
+      record.steps.push({
+        id,
+        label,
+        ok: result.ok,
+        exitCode: result.exitCode,
+        output: result.output,
+      });
+      await writePersistedState(record);
+      return result;
+    };
+
+    try {
+      record.status = "running";
+      record.message = "Checking latest approved release.";
+      await writePersistedState(record);
+
+      const envContents = await deps.readEnvFile();
+      const tags = readTagState(envContents);
+      record.fromTag = tags.currentTag;
+      record.fromVersion = tags.currentTag;
+
+      // 1. Resolve latest approved release tag from fixed operator repository.
+      const listed = await runStep("resolve", "Resolve latest approved release", "git", [
+        "ls-remote",
+        "--tags",
+        "--",
+        updateRepo,
+      ]);
+      if (!listed.ok) {
+        record.status = "failed";
+        record.error = `Could not read releases from ${updateRepo}.`;
+        record.message = `${record.error} No services were changed.`;
+        return record;
+      }
+      const releases = parseLsRemoteReleases(listed.stdout);
+      const latest = selectLatestRelease(releases);
+      if (latest === null) {
+        record.status = "failed";
+        record.error = `No approved release tags were found in ${updateRepo}.`;
+        record.message = `${record.error} No services were changed.`;
+        return record;
+      }
+
+      const targetTag = commitImageTag(latest.commit);
+      record.toVersion = latest.tag;
+      record.toTag = targetTag;
+      record.toCommit = latest.commit;
+
+      if (targetTag === tags.currentTag) {
+        record.status = "succeeded";
+        record.message = `Already running ${latest.tag} (${targetTag}); nothing was changed.`;
+        return record;
+      }
+
+      // 2. Verify and pull candidate image BEFORE changing any running service or .env.
+      record.message = `Pulling candidate image ${targetTag} for ${latest.tag}.`;
+      await writePersistedState(record);
+      const pullResult = await runStep(
+        "pull",
+        `Pull candidate image ${targetTag}`,
+        "docker",
+        [...baseArgs, "pull", ...config.updateServices],
+        { [IMAGE_TAG_ENV]: targetTag },
+      );
+      if (!pullResult.ok) {
+        record.status = "failed";
+        record.error = `Candidate image ${imageRef(config.image, targetTag)} is unavailable or could not be pulled.`;
+        record.message = `${record.error} Running services were left untouched.`;
+        return record;
+      }
+
+      // 3. Check that the previous image is retained locally before mutating anything.
+      const prevInspect = await runStep(
+        "inspect",
+        `Verify previous image ${tags.currentTag} is cached locally`,
+        "docker",
+        ["image", "inspect", imageRef(config.image, tags.currentTag)],
+      );
+      const previousImageCached = prevInspect.ok;
+
+      // 4. Create a PostgreSQL backup BEFORE running migrations or recreating containers.
+      record.message = "Creating pre-update PostgreSQL backup.";
+      await writePersistedState(record);
+      const pgUser = readEnvAssignment(envContents, "POSTGRES_USER") || "rakazo";
+      const pgDb = readEnvAssignment(envContents, "POSTGRES_DB") || "rakazo";
+      const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+      const backupPath = path.posix.join(
+        backupDir,
+        `pre-update-${stamp}-${safeFileSegment(tags.currentTag)}-to-${safeFileSegment(latest.tag)}.dump`,
+      );
+      const backupFn = deps.backupDatabase ?? defaultBackupDatabase;
+      const backupResult = await backupFn({
+        composeBaseArgs: baseArgs,
+        postgresUser: pgUser,
+        postgresDb: pgDb,
+        outputPath: backupPath,
+      });
+      record.steps.push({
+        id: "backup",
+        label: "Create pre-update PostgreSQL backup",
+        ok: backupResult.ok,
+        exitCode: backupResult.exitCode,
+        output: backupResult.output,
+      });
+      if (!backupResult.ok) {
+        record.status = "failed";
+        record.error = "Pre-update PostgreSQL backup failed.";
+        record.message = `${record.error} Update aborted before migrations or service changes.`;
+        await writePersistedState(record);
+        return record;
+      }
+      record.backupPath = backupPath;
+      await writePersistedState(record);
+
+      // 5. Persist target tag and retain previous tag in .env.
+      const revertAssignments = {
+        [IMAGE_TAG_ENV]: tags.currentTag,
+        [PREVIOUS_IMAGE_TAG_ENV]: tags.previousTag ?? tags.currentTag,
+      };
+      await deps.writeEnvAssignments({
+        ...missingSecretAssignments(envContents),
+        [IMAGE_TAG_ENV]: targetTag,
+        [PREVIOUS_IMAGE_TAG_ENV]: tags.currentTag,
+      });
+
+      // 6. Run Rakazo migrations (preserving -- deferred) and recreate services with --wait.
+      record.message = `Applying migrations and rolling out ${latest.tag}.`;
+      await writePersistedState(record);
+      const up = composeUpArgv(composeTarget);
+      const recreateResult = await runStep(
+        "recreate",
+        `Migrate and recreate ${config.updateServices.join(", ")}`,
+        "docker",
+        up.args,
+        { [IMAGE_TAG_ENV]: targetTag, GIT_SHA: latest.commit },
+      );
+
+      if (recreateResult.ok) {
+        record.status = "succeeded";
+        record.message = `Updated to ${latest.tag} (${targetTag}). Backup saved at ${backupPath}.`;
+        await bestEffort(
+          "prune obsolete update images",
+          deps.readEnvFile().then((env) => pruneUpdateImages(config, env, run)),
+        );
+        return record;
+      }
+
+      // 7. Rollout failed: restore .env pin and roll back app image ONLY if schema supports it.
+      // Never automatically restore a database snapshot over live data.
+      await bestEffort(
+        "restore previous image tag in .env",
+        deps.writeEnvAssignments(revertAssignments),
+      );
+      const schemaCheck = schemaSupportsAppRollback(recreateResult.output);
+      if (!previousImageCached) {
+        record.status = "failed";
+        record.error = `Rollout of ${latest.tag} failed.`;
+        record.rollbackSkippedReason = `Previous image ${tags.currentTag} was not cached locally; automatic image rollback was skipped.`;
+        record.message = `${record.error} ${record.rollbackSkippedReason} Pre-update backup remains at ${backupPath} and was not automatically restored.`;
+        return record;
+      }
+      if (!schemaCheck.allowed) {
+        record.status = "failed";
+        record.error = `Rollout of ${latest.tag} failed.`;
+        record.rollbackSkippedReason = schemaCheck.reason;
+        record.message = `${record.error} ${schemaCheck.reason} Pre-update backup remains at ${backupPath} and was not automatically restored.`;
+        return record;
+      }
+
+      record.message = `Rollout failed; rolling back application image to ${tags.currentTag}.`;
+      await writePersistedState(record);
+      const recoverResult = await runStep(
+        "recover",
+        `Roll back application image to ${tags.currentTag}`,
+        "docker",
+        up.args,
+        { [IMAGE_TAG_ENV]: tags.currentTag },
+      );
+      if (recoverResult.ok) {
+        record.status = "rolled_back";
+        record.rolledBack = true;
+        record.error = `Rollout of ${latest.tag} failed health checks.`;
+        record.message = `Rollout of ${latest.tag} failed; rolled back application image to ${tags.currentTag}. Database backup remains at ${backupPath} (not automatically restored).`;
+      } else {
+        record.status = "failed";
+        record.rolledBack = false;
+        record.error = `Rollout of ${latest.tag} failed and automatic rollback to ${tags.currentTag} also failed.`;
+        record.message = `${record.error} Manual intervention is required. Database backup remains at ${backupPath} (not automatically restored).`;
+      }
+      return record;
+    } catch (error) {
+      record.status = "failed";
+      record.error = error instanceof Error ? error.message : String(error);
+      record.message = `Update failed unexpectedly: ${record.error}`;
+      return record;
+    } finally {
+      record.finishedAt = new Date().toISOString();
+      deps.setBusy(false);
+      activePromise = null;
+      await writePersistedState(record);
+    }
+  }
+
+  async function queueUpdate(rawBody: unknown): Promise<{
+    queued: true;
+    status: AdminServerUpdateResult;
+  }> {
+    await loadInitialState();
+    if (deps.isBusy()) {
+      throw new UpdateRefused("An update is already in progress.");
+    }
+    const bodyObj = (rawBody ?? {}) as Record<string, unknown>;
+    // Reject any attempt to pass repo, branch, image, command, or deploy path.
+    const allowedKeys = new Set(["triggeredBy"]);
+    for (const key of Object.keys(bodyObj)) {
+      if (!allowedKeys.has(key)) {
+        throw new UpdateRefused(`Unexpected parameter "${key}" is not allowed.`);
+      }
+    }
+    const actorParsed = AdminServerUpdateActorSchema.safeParse(bodyObj.triggeredBy);
+    if (!actorParsed.success) {
+      throw new UpdateRefused("triggeredBy userId and email are required.");
+    }
+    const startedBy: AdminServerUpdateActor = actorParsed.data;
+    const envContents = await deps.readEnvFile();
+    const tags = readTagState(envContents);
+
+    deps.setBusy(true);
+    const initial: AdminServerUpdateResult = {
+      id: randomUUID(),
+      status: "queued",
+      startedAt: new Date().toISOString(),
+      finishedAt: null,
+      startedBy,
+      fromVersion: tags.currentTag,
+      toVersion: null,
+      fromTag: tags.currentTag,
+      toTag: null,
+      fromCommit: null,
+      toCommit: null,
+      backupPath: null,
+      rolledBack: false,
+      rollbackSkippedReason: null,
+      message: "Update queued.",
+      error: null,
+      steps: [],
+    };
+    await writePersistedState(initial);
+
+    activePromise = executeManagedUpdate(initial);
+    return { queued: true, status: { ...initial } };
+  }
+
+  return {
+    getState,
+    queueUpdate,
+    waitForActive: () => activePromise,
+  };
+}

@@ -6,6 +6,8 @@ import {
   IMAGE_TAG_ENV,
   isValidImageName,
   isValidImageTag,
+  normalizeRepoUrl,
+  OFFICIAL_REPO_URL,
   OFFICIAL_SERVER_IMAGE,
   PREVIOUS_IMAGE_TAG_ENV,
   PUBLISHED_IMAGE_REPO,
@@ -43,6 +45,14 @@ export interface UpdaterConfig {
   /** Zero disables scheduled updates, including when the updater profile is enabled. */
   autoUpdateIntervalMs: number;
   autoUpdateDisabledReason: string | null;
+  /** Fixed repository URL for one-click managed updates (operator env only). */
+  updateRepo?: string;
+  /** Fixed release channel for one-click managed updates (operator env only). */
+  updateChannel?: "stable";
+  /** Directory where pre-update PostgreSQL backups are written. */
+  backupDir?: string;
+  /** Path to persisted managed-update run state (survives API/web/updater restarts). */
+  stateFile?: string;
 }
 
 /**
@@ -114,6 +124,28 @@ export function resolveUpdaterConfig(env: NodeJS.ProcessEnv): UpdaterConfig {
     hours > 0 && (image !== OFFICIAL_SERVER_IMAGE || mirroredComputer)
       ? "Scheduled updates require the official stable release images for the app and managed computer. Scheduling is disabled; manual controls remain available."
       : null;
+  const rawRepo = env.RAKAZO_UPDATE_REPO?.trim() || "";
+  let updateRepo = OFFICIAL_REPO_URL;
+  if (rawRepo !== "") {
+    const normalized = normalizeRepoUrl(rawRepo);
+    if ("error" in normalized)
+      throw new Error(`RAKAZO_UPDATE_REPO is invalid: ${normalized.error}`);
+    updateRepo = normalized.url;
+  }
+  const rawChannel = env.RAKAZO_UPDATE_CHANNEL?.trim() || "stable";
+  if (rawChannel !== "stable") {
+    throw new Error(`RAKAZO_UPDATE_CHANNEL must be "stable" (got ${rawChannel}).`);
+  }
+  const backupDir = env.RAKAZO_BACKUP_DIR?.trim() || path.posix.join(deployDir, "backups");
+  if (!path.posix.isAbsolute(backupDir)) {
+    throw new Error("RAKAZO_BACKUP_DIR must be an absolute path.");
+  }
+  const stateFile =
+    env.RAKAZO_UPDATER_STATE_FILE?.trim() ||
+    path.posix.join(deployDir, ".rakazo-updater-state.json");
+  if (!path.posix.isAbsolute(stateFile)) {
+    throw new Error("RAKAZO_UPDATER_STATE_FILE must be an absolute path.");
+  }
   return {
     autoUpdateIntervalMs: autoUpdateDisabledReason === null ? hours * 60 * 60 * 1_000 : 0,
     autoUpdateDisabledReason,
@@ -126,6 +158,10 @@ export function resolveUpdaterConfig(env: NodeJS.ProcessEnv): UpdaterConfig {
     token: resolveUpdaterToken(env),
     host: env.RAKAZO_UPDATER_HOST?.trim() || "127.0.0.1",
     port,
+    updateRepo,
+    updateChannel: "stable",
+    backupDir,
+    stateFile,
   };
 }
 

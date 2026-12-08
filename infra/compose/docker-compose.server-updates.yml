@@ -1,0 +1,29 @@
+# Opt-in overlay enabling Admin -> Server Updates one-click updates through the private updater
+# sidecar. Layer on top of docker-compose.prod.yml (and docker-compose.prod.docker.yml when using
+# the Docker computer supervisor):
+#
+#   docker compose --env-file .env \
+#     -f infra/compose/docker-compose.prod.yml \
+#     -f infra/compose/docker-compose.server-updates.yml \
+#     --profile updater up -d
+#
+# Docker socket access stays exclusively inside `updater`. The API only receives the private
+# `control`-network URL and dedicated `RAKAZO_UPDATER_TOKEN` to proxy server-owner update requests.
+services:
+  api:
+    environment:
+      RAKAZO_UPDATER_URL: "http://updater:7092"
+      RAKAZO_UPDATER_TOKEN: ${RAKAZO_UPDATER_TOKEN:?Set RAKAZO_UPDATER_TOKEN in .env}
+      RAKAZO_UPDATE_REPO: ${RAKAZO_UPDATE_REPO:-https://github.com/ToeunVao/rakazo}
+      RAKAZO_UPDATE_CHANNEL: ${RAKAZO_UPDATE_CHANNEL:-stable}
+
+  updater:
+    environment:
+      RAKAZO_UPDATE_REPO: ${RAKAZO_UPDATE_REPO:-https://github.com/ToeunVao/rakazo}
+      RAKAZO_UPDATE_CHANNEL: ${RAKAZO_UPDATE_CHANNEL:-stable}
+      RAKAZO_BACKUP_DIR: ${RAKAZO_BACKUP_DIR:-${RAKAZO_DEPLOY_DIR:-/srv/rakazo}/backups}
+      RAKAZO_UPDATER_STATE_FILE: ${RAKAZO_UPDATER_STATE_FILE:-${RAKAZO_DEPLOY_DIR:-/srv/rakazo}/.rakazo-updater-state.json}
+    volumes:
+      # Supports both standard and rootless Docker hosts (set DOCKER_SOCKET=/run/user/<uid>/docker.sock).
+      - ${DOCKER_SOCKET:-/var/run/docker.sock}:/var/run/docker.sock
+      - ${RAKAZO_DEPLOY_DIR:-/srv/rakazo}:${RAKAZO_DEPLOY_DIR:-/srv/rakazo}

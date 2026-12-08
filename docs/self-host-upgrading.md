@@ -247,10 +247,18 @@ restart it — so the work happens in a separate `updater` container that outliv
   than seconds. Point it only at a fork you control and have reviewed — the sidecar runs that
   Compose file through a root-equivalent Docker socket.
 
-Updates and rollbacks run one at a time. A failed pull leaves running services alone; a failed recreate restores the previous environment
-pin and attempts to redeploy the cached previous image. A failed fork build also restores the
-pre-update branch and commit (including when checkout succeeded but merge did not) so a later
-manual `--build` cannot deploy the rejected or unintended revision. Database migrations are not
+Updates and rollbacks run one at a time. A failed pull leaves running services alone; a failed recreate restores the previous environment pin and attempts to redeploy the cached previous image. A failed fork build also restores the pre-update branch and commit (including when checkout succeeded but merge did not) so a later manual `--build` cannot deploy the rejected or unintended revision.
+
+### Admin → Server Updates (one-click)
+
+Deployments that want a one-click **Update now** control inside **Admin → Server Updates** (`/admin/updates`) can layer the opt-in `infra/compose/docker-compose.server-updates.yml` overlay alongside `docker-compose.prod.yml` (and `docker-compose.prod.docker.yml` when running the Docker computer supervisor):
+
+- Only the server owner (a verified account in `RAKAZO_ADMIN_EMAILS`, matching `deploymentSettings.ownerUserId` when set) can view status or queue an update.
+- The source repository (`RAKAZO_UPDATE_REPO`), release channel (`RAKAZO_UPDATE_CHANNEL=stable`), image (`RAKAZO_IMAGE`), Compose files, and deploy directory stay fixed in operator environment configuration; the browser never supplies a branch, image, command, or path.
+- Docker socket access stays strictly inside `updater` (set `DOCKER_SOCKET=/run/user/$(id -u)/docker.sock` on rootless Docker hosts).
+- Before recreating services (`migrate` → `api` → `worker` → `web`, plus `supervisor` when listed in `RAKAZO_UPDATE_SERVICES`), the updater pulls and verifies the candidate `sha-<commit>` image, retains the previous image tag, and writes a pre-update `pg_dump -Fc` backup to `RAKAZO_BACKUP_DIR`.
+- If a rollout fails health checks and the migrated schema still supports the previous release (preserving `-- deferred` migrations), the updater rolls back the application image only. It never automatically restores a database snapshot over live data.
+- Update state is persisted to `.rakazo-updater-state.json`, so reconnecting to `/admin/updates` after an API or web restart recovers the running or finished update outcome. Database migrations are not
 reversed. The sidecar never recreates itself, never touches Postgres or Caddy, and never runs
 migrations — that ordering belongs to the API's dependency on the `migrate` service.
 

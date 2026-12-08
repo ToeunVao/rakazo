@@ -207,6 +207,10 @@ export interface RouterDeps {
     invitationRecipientKey: string;
     sandboxProvider: string;
     gitSha?: string;
+    updaterUrl?: string;
+    updaterToken?: string;
+    updateRepo?: string;
+    updateChannel?: string;
     integrationsCatalogUrl?: string;
     mcpAllowPrivateEndpoint?: boolean;
     desktopHostChoiceEnabled?: boolean;
@@ -287,6 +291,10 @@ export function routerEnv(env: AppEnv): RouterDeps["env"] {
       .digest("hex"),
     sandboxProvider: env.sandboxProvider,
     gitSha: env.gitSha,
+    updaterUrl: env.updaterUrl,
+    updaterToken: env.updaterToken,
+    updateRepo: env.updateRepo,
+    updateChannel: env.updateChannel,
     integrationsCatalogUrl: env.integrationsCatalogUrl,
     mcpAllowPrivateEndpoint: env.mcpAllowPrivateEndpoint,
     desktopHostChoiceEnabled: Boolean(env.desktopStackToken),

@@ -105,3 +105,69 @@ export const ServerUpdateRequestSchema = z.object({
   repoUrl: z.string().max(400).optional(),
   branch: z.string().max(200).optional(),
 });
+
+export const AdminServerUpdateActorSchema = z.object({
+  userId: z.string().max(128),
+  email: z.string().max(320),
+});
+export type AdminServerUpdateActor = z.infer<typeof AdminServerUpdateActorSchema>;
+
+export const AdminServerUpdateOutcomeSchema = z.enum([
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+  "rolled_back",
+]);
+export type AdminServerUpdateOutcome = z.infer<typeof AdminServerUpdateOutcomeSchema>;
+
+export const AdminServerUpdateResultSchema = z.object({
+  id: z.string().max(128),
+  status: AdminServerUpdateOutcomeSchema,
+  startedAt: z.iso.datetime(),
+  finishedAt: z.iso.datetime().nullable(),
+  startedBy: AdminServerUpdateActorSchema.nullable(),
+  fromVersion: z.string().max(128).nullable(),
+  toVersion: z.string().max(128).nullable(),
+  fromTag: z.string().max(128).nullable(),
+  toTag: z.string().max(128).nullable(),
+  fromCommit: z.string().max(64).nullable(),
+  toCommit: z.string().max(64).nullable(),
+  backupPath: z.string().max(512).nullable(),
+  rolledBack: z.boolean(),
+  rollbackSkippedReason: z.string().max(500).nullable(),
+  message: z.string().max(1_000),
+  error: z.string().max(1_000).nullable(),
+  steps: z.array(ServerUpdateStepSchema),
+});
+export type AdminServerUpdateResult = z.infer<typeof AdminServerUpdateResultSchema>;
+
+export const AdminServerReleaseSchema = z.object({
+  tag: z.string().max(128),
+  name: z.string().max(200).nullable(),
+  commit: z.string().max(64).nullable(),
+  imageTag: z.string().max(128).nullable(),
+  publishedAt: z.iso.datetime().nullable(),
+  notes: z.string().max(20_000).nullable(),
+  url: z.string().max(400).nullable(),
+});
+export type AdminServerRelease = z.infer<typeof AdminServerReleaseSchema>;
+
+export const AdminServerUpdatesStatusSchema = z.object({
+  configured: z.boolean(),
+  unavailableReason: z.string().max(500).nullable(),
+  installedVersion: z.string().max(128),
+  installedTag: z.string().max(128).nullable(),
+  installedCommit: z.string().max(64).nullable(),
+  latestRelease: AdminServerReleaseSchema.nullable(),
+  updateAvailable: z.boolean(),
+  running: z.boolean(),
+  lastUpdate: AdminServerUpdateResultSchema.nullable(),
+});
+export type AdminServerUpdatesStatus = z.infer<typeof AdminServerUpdatesStatusSchema>;
+
+export const AdminServerUpdatesStartOutputSchema = z.object({
+  queued: z.boolean(),
+  status: AdminServerUpdateResultSchema,
+});
+export type AdminServerUpdatesStartOutput = z.infer<typeof AdminServerUpdatesStartOutputSchema>;

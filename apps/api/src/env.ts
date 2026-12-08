@@ -212,6 +212,11 @@ export interface AppEnv extends MessagingEnvironmentValues {
   crispWebsiteId?: string | null;
   /** DEMO_ACCOUNT_EMAIL and DEMO_ACCOUNT_PASSWORD, published to sign-in; only for throwaway demo servers. */
   demoAccount?: { email: string; password: string } | null;
+  /** Optional private updater sidecar configuration for Admin -> Server Updates. */
+  updaterUrl?: string;
+  updaterToken?: string;
+  updateRepo?: string;
+  updateChannel?: string;
 }
 
 /** Overrides win key by key inside `sandboxOptions`, so a partial one keeps the rest of the environment's. */
@@ -463,6 +468,10 @@ export function loadEnv(source: NodeJS.ProcessEnv = process.env): AppEnv {
     browserMonitoring: browserMonitoringFromEnv(source),
     crispWebsiteId: parseCrispWebsiteId(source.CRISP_WEBSITE_ID),
     demoAccount: demoAccountFromEnv(source),
+    updaterUrl: optional(source.RAKAZO_UPDATER_URL),
+    updaterToken: optional(source.RAKAZO_UPDATER_TOKEN),
+    updateRepo: optional(source.RAKAZO_UPDATE_REPO),
+    updateChannel: optional(source.RAKAZO_UPDATE_CHANNEL) ?? "stable",
   };
 }
 
