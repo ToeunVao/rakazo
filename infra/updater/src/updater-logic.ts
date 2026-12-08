@@ -59,6 +59,8 @@ export interface UpdaterConfig {
   registryUser?: string;
   /** Optional server-side OCI registry token (falls back to updateGithubToken for GHCR). */
   registryToken?: string;
+  /** Minimum free disk space in bytes required before starting an update (default 512 MiB). */
+  minFreeBytes?: number;
 }
 
 /**

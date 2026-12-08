@@ -1,6 +1,6 @@
 import type { ExecFileException } from "node:child_process";
 import { execFile, spawn } from "node:child_process";
-import { createWriteStream } from "node:fs";
+import { createReadStream, createWriteStream } from "node:fs";
 import { truncateOutput } from "./updater-logic.js";
 
 export interface CommandResult {
@@ -247,6 +247,105 @@ export function runDockerStdoutToFile(
           stdout: outputPath,
           output: `Backup written to ${outputPath} (${bytesWritten} bytes).`,
         });
+      });
+    });
+  });
+}
+
+/**
+ * Streams a file on disk into `docker` stdin (e.g. `pg_restore --list` to verify a `pg_dump -Fc`
+ * archive is intact and readable before applying migrations or recreating containers).
+ */
+export function runDockerFileToStdin(
+  args: readonly string[],
+  inputPath: string,
+  options: { cwd: string; timeoutMs: number; env?: Record<string, string> },
+): Promise<CommandResult> {
+  const argv = directArguments(args);
+  if (!argv) {
+    return Promise.resolve({
+      ok: false,
+      exitCode: null,
+      stdout: "",
+      output: "Refusing to run docker with invalid arguments.",
+    });
+  }
+  return new Promise((resolve) => {
+    const child = spawn("docker", argv, {
+      cwd: options.cwd,
+      shell: false,
+      stdio: ["pipe", "pipe", "pipe"],
+      env: commandEnvironment(process.env, options.env),
+    });
+    const fileStream = createReadStream(inputPath);
+    const stdoutChunks: Buffer[] = [];
+    const stderrChunks: Buffer[] = [];
+    let settled = false;
+    let timedOut = false;
+
+    const finish = (result: CommandResult) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      resolve(result);
+    };
+
+    const timer = setTimeout(() => {
+      timedOut = true;
+      child.kill("SIGTERM");
+    }, options.timeoutMs);
+
+    fileStream.on("error", (error) => {
+      child.kill("SIGTERM");
+      finish({
+        ok: false,
+        exitCode: 1,
+        stdout: "",
+        output: truncateOutput(`Failed to read backup file: ${error.message}`),
+      });
+    });
+    fileStream.pipe(child.stdin);
+    child.stdout.on("data", (chunk: Buffer) => stdoutChunks.push(chunk));
+    child.stderr.on("data", (chunk: Buffer) => stderrChunks.push(chunk));
+
+    child.on("error", (error) => {
+      fileStream.destroy();
+      finish({
+        ok: false,
+        exitCode: null,
+        stdout: "",
+        output: truncateOutput(error.message),
+      });
+    });
+
+    child.on("close", (code, signal) => {
+      const stdout = Buffer.concat(stdoutChunks).toString("utf8");
+      const stderr = Buffer.concat(stderrChunks).toString("utf8");
+      if (timedOut) {
+        finish({
+          ok: false,
+          exitCode: code,
+          stdout: "",
+          output: truncateOutput(
+            `${stderr}\nTimed out after ${options.timeoutMs}ms (${signal ?? "SIGTERM"}).`,
+          ),
+        });
+        return;
+      }
+      if (code !== 0) {
+        finish({
+          ok: false,
+          exitCode: code,
+          stdout: "",
+          output: truncateOutput(stderr || stdout || `docker exited with code ${code ?? "null"}`),
+        });
+        return;
+      }
+      finish({
+        ok: true,
+        exitCode: 0,
+        stdout,
+        output: truncateOutput(stdout || "Backup archive verified."),
       });
     });
   });

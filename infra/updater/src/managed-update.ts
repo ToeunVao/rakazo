@@ -1,5 +1,15 @@
 import { randomUUID } from "node:crypto";
-import { mkdir, open, readFile, rename, rm, stat, unlink, writeFile } from "node:fs/promises";
+import {
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  stat,
+  statfs,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import type { AdminServerUpdateActor, AdminServerUpdateResult } from "@rakazo/contracts";
@@ -17,7 +27,7 @@ import {
 import type { Logger } from "@rakazo/logging";
 import { bestEffort } from "@rakazo/logging";
 import type { CommandResult, UpdaterCommandRunner } from "./command-runner.js";
-import { runDockerStdoutToFile, runHostCommand } from "./command-runner.js";
+import { runDockerFileToStdin, runDockerStdoutToFile, runHostCommand } from "./command-runner.js";
 import { pruneUpdateImages } from "./runtime-state.js";
 import type { UpdaterConfig } from "./updater-logic.js";
 import {
@@ -121,27 +131,37 @@ async function withRegistryDockerConfig<T>(
   }
 }
 
-function extractRepoDigest(imageName: string, inspectStdout: string): string | null {
+type DigestCheckResult = { ok: true; digest: string | null } | { ok: false; reason: string };
+
+const DEFAULT_MIN_FREE_BYTES = 512 * 1024 * 1024;
+
+function extractRepoDigest(imageName: string, inspectStdout: string): DigestCheckResult {
   const trimmed = inspectStdout.trim();
-  if (!trimmed) return null;
+  if (!trimmed) return { ok: true, digest: null };
+  let parsed: unknown;
   try {
-    const parsed = JSON.parse(trimmed) as unknown;
-    if (!Array.isArray(parsed)) return null;
-    const prefix = `${imageName}@`;
-    const exact = parsed.find(
-      (entry): entry is string => typeof entry === "string" && entry.startsWith(prefix),
-    );
-    const matchTarget =
-      exact ??
-      parsed.find(
-        (entry): entry is string => typeof entry === "string" && entry.includes("@sha256:"),
-      );
-    if (!matchTarget) return null;
-    const digest = matchTarget.slice(matchTarget.indexOf("@") + 1);
-    return /^sha256:[0-9a-f]{64}$/.test(digest) ? digest : null;
+    parsed = JSON.parse(trimmed);
   } catch {
-    return null;
+    return { ok: false, reason: "Image digest metadata was malformed." };
   }
+  if (!Array.isArray(parsed) || parsed.length === 0) {
+    return { ok: true, digest: null };
+  }
+  const prefix = `${imageName}@`;
+  const exact = parsed.find(
+    (entry): entry is string => typeof entry === "string" && entry.startsWith(prefix),
+  );
+  if (!exact) {
+    return {
+      ok: false,
+      reason: `Pulled image digest does not belong to trusted repository ${imageName}.`,
+    };
+  }
+  const digest = exact.slice(prefix.length);
+  if (!/^sha256:[0-9a-f]{64}$/.test(digest)) {
+    return { ok: false, reason: `Pulled image digest "${digest}" is not a valid sha256 digest.` };
+  }
+  return { ok: true, digest };
 }
 
 /**
@@ -376,6 +396,24 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         return record;
       }
 
+      // 1b. Preflight disk space check before pulling images or writing PostgreSQL backups.
+      const minFreeBytes = config.minFreeBytes ?? DEFAULT_MIN_FREE_BYTES;
+      if (minFreeBytes > 0) {
+        let freeBytes = 0;
+        try {
+          const fsStats = await statfs(config.deployDir);
+          freeBytes = Number(fsStats.bavail) * Number(fsStats.bsize);
+        } catch {
+          freeBytes = 0;
+        }
+        if (freeBytes < minFreeBytes) {
+          record.status = "failed";
+          record.error = `Insufficient disk space in ${config.deployDir} (${Math.floor(freeBytes / (1024 * 1024))} MiB free, ${Math.ceil(minFreeBytes / (1024 * 1024))} MiB required).`;
+          record.message = `${record.error} Running services were left untouched.`;
+          return record;
+        }
+      }
+
       // 2. Verify and pull candidate image BEFORE changing any running service or .env.
       record.message = `Pulling candidate image ${targetTag} for ${latest.tag}.`;
       await writePersistedState(record);
@@ -399,7 +437,7 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         return record;
       }
 
-      // Pin candidate image to its immutable RepoDigest when available from the registry.
+      // Pin candidate image to its immutable RepoDigest and reject untrusted/mismatched digests.
       let pinnedTag = targetTag;
       const digestInspect = await run(
         "docker",
@@ -413,9 +451,15 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
         { cwd: config.deployDir, timeoutMs: STEP_TIMEOUT_MS.inspect ?? 30_000 },
       );
       if (digestInspect.ok) {
-        const digest = extractRepoDigest(config.image, digestInspect.stdout);
-        if (digest) {
-          pinnedTag = `${targetTag}@${digest}`;
+        const digestCheck = extractRepoDigest(config.image, digestInspect.stdout);
+        if (!digestCheck.ok) {
+          record.status = "failed";
+          record.error = digestCheck.reason;
+          record.message = `${record.error} Running services were left untouched.`;
+          return record;
+        }
+        if (digestCheck.digest) {
+          pinnedTag = `${targetTag}@${digestCheck.digest}`;
           record.toTag = pinnedTag;
           await writePersistedState(record);
         }
@@ -430,7 +474,7 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
       );
       const previousImageCached = prevInspect.ok;
 
-      // 4. Create a PostgreSQL backup BEFORE running migrations or recreating containers.
+      // 4. Create and verify a PostgreSQL backup BEFORE running migrations or recreating containers.
       record.message = "Creating pre-update PostgreSQL backup.";
       await writePersistedState(record);
       const pgUser = readEnvAssignment(envContents, "POSTGRES_USER") || "rakazo";
@@ -457,6 +501,57 @@ export function createManagedUpdater(deps: ManagedUpdateDeps) {
       if (!backupResult.ok) {
         record.status = "failed";
         record.error = "Pre-update PostgreSQL backup failed.";
+        record.message = `${record.error} Update aborted before migrations or service changes.`;
+        await writePersistedState(record);
+        return record;
+      }
+
+      // Validate backup integrity (PGDMP custom-format magic header + pg_restore --list on host runs).
+      let backupValid = false;
+      let backupVerifyOutput = "Backup file is missing or corrupted.";
+      try {
+        const handle = await open(backupPath, "r");
+        try {
+          const header = Buffer.alloc(5);
+          const { bytesRead } = await handle.read(header, 0, 5, 0);
+          backupValid = bytesRead === 5 && header.toString("ascii") === "PGDMP";
+          if (!backupValid) {
+            backupVerifyOutput = "PostgreSQL backup failed PGDMP custom-archive header validation.";
+          } else {
+            backupVerifyOutput = "Verified PGDMP custom-format backup header.";
+          }
+        } finally {
+          await handle.close();
+        }
+      } catch (error) {
+        backupVerifyOutput =
+          error instanceof Error ? error.message : "Could not read backup file for verification.";
+      }
+      if (backupValid && run === runHostCommand) {
+        const listResult = await runDockerFileToStdin(
+          [...baseArgs, "exec", "-T", "postgres", "pg_restore", "--list"],
+          backupPath,
+          {
+            cwd: config.deployDir,
+            timeoutMs: STEP_TIMEOUT_MS.backup ?? 600_000,
+            env: { COMPOSE_PROJECT_NAME: config.projectName },
+          },
+        );
+        backupValid = listResult.ok;
+        backupVerifyOutput = listResult.ok
+          ? "Verified PostgreSQL backup archive via pg_restore --list."
+          : `Backup archive failed pg_restore --list verification: ${listResult.output}`;
+      }
+      record.steps.push({
+        id: "verify-backup",
+        label: "Verify pre-update PostgreSQL backup integrity",
+        ok: backupValid,
+        exitCode: backupValid ? 0 : 1,
+        output: backupVerifyOutput,
+      });
+      if (!backupValid) {
+        record.status = "failed";
+        record.error = "Pre-update PostgreSQL backup failed integrity verification.";
         record.message = `${record.error} Update aborted before migrations or service changes.`;
         await writePersistedState(record);
         return record;

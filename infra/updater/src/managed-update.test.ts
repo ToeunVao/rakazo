@@ -69,6 +69,9 @@ describe("managed one-click server updates", () => {
       if (command === "git" && args[0] === "ls-remote") {
         return { ok: true, exitCode: 0, stdout: LS_REMOTE_TAGS, output: LS_REMOTE_TAGS };
       }
+      if (command === "docker" && args.includes("{{json .RepoDigests}}")) {
+        return { ok: true, exitCode: 0, stdout: "[]", output: "[]" };
+      }
       if (command === "docker" && args.includes("pg_dump")) {
         return { ok: true, exitCode: 0, stdout: "PGDMP-synthetic-backup-bytes", output: "" };
       }
@@ -90,16 +93,26 @@ describe("managed one-click server updates", () => {
 
     await app.waitForManagedUpdate();
 
-    // Verify exact step order: ls-remote -> pull -> image inspect -> pg_dump -> compose up
+    // Verify exact step order: ls-remote -> pull -> digest-inspect -> cache-inspect -> pg_dump -> compose up
     const order = calls.map((c) => {
       if (c.command === "git") return "ls-remote";
       if (c.args.includes("pull")) return "pull";
+      if (c.args[0] === "image" && c.args.includes("{{json .RepoDigests}}")) {
+        return "digest-inspect";
+      }
       if (c.args[0] === "image" && c.args[1] === "inspect") return "inspect";
       if (c.args.includes("pg_dump")) return "backup";
       if (c.args.includes("up")) return "recreate";
       return c.args[0] ?? "other";
     });
-    expect(order.slice(0, 5)).toEqual(["ls-remote", "pull", "inspect", "backup", "recreate"]);
+    expect(order.slice(0, 6)).toEqual([
+      "ls-remote",
+      "pull",
+      "digest-inspect",
+      "inspect",
+      "backup",
+      "recreate",
+    ]);
 
     // Verify .env retained previous tag and pinned new tag
     const updatedEnv = await readFile(envFile, "utf8");
@@ -276,8 +289,10 @@ describe("managed one-click server updates", () => {
       }
       if (command === "docker" && args.includes("pull")) {
         if (options.env?.DOCKER_CONFIG) {
-          const cfg = await readFile(`${options.env.DOCKER_CONFIG}/config.json`, "utf8");
-          sawDockerConfig = cfg.includes("ghcr.io");
+          const cfg = JSON.parse(
+            await readFile(`${options.env.DOCKER_CONFIG}/config.json`, "utf8"),
+          ) as { auths?: Record<string, { auth?: string }> };
+          sawDockerConfig = typeof cfg.auths?.["ghcr.io"]?.auth === "string";
         }
         return { ok: true, exitCode: 0, stdout: "", output: "pulled" };
       }
@@ -321,5 +336,166 @@ describe("managed one-click server updates", () => {
     expect(state.lastUpdate.toTag).toBe(expectedPinned);
     expect(await readFile(envFile, "utf8")).toContain(`RAKAZO_IMAGE_TAG=${expectedPinned}`);
     expect(JSON.stringify(state)).not.toContain("ghp_private_updater_token");
+  });
+
+  it("fails closed on insufficient disk space before pulling images or writing backups", async () => {
+    const { config, envFile } = await makeFixture();
+    config.minFreeBytes = Number.MAX_SAFE_INTEGER;
+    const run = vi.fn<UpdaterCommandRunner>(async (command) => {
+      if (command === "git") return { ok: true, exitCode: 0, stdout: LS_REMOTE_TAGS, output: "" };
+      return { ok: true, exitCode: 0, stdout: "", output: "" };
+    });
+
+    const app = createUpdaterApp(config, { run });
+    await app.request("/managed/start", {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ triggeredBy: { userId: "owner-1", email: "owner@example.com" } }),
+    });
+    await app.waitForManagedUpdate();
+
+    const stateRes = await app.request("/managed/status", { headers: authHeaders() });
+    const state = (await stateRes.json()) as {
+      lastUpdate: { status: string; error: string; backupPath: string | null };
+    };
+    expect(state.lastUpdate.status).toBe("failed");
+    expect(state.lastUpdate.error).toContain("Insufficient disk space");
+    expect(state.lastUpdate.backupPath).toBeNull();
+    expect(await readFile(envFile, "utf8")).toContain(`RAKAZO_IMAGE_TAG=${OLD_TAG}`);
+    expect(run.mock.calls.some(([cmd]) => cmd === "docker")).toBe(false);
+  });
+
+  it("aborts before mutating services when the pulled image digest is from an untrusted repository", async () => {
+    const { config, envFile } = await makeFixture();
+    const run = vi.fn<UpdaterCommandRunner>(async (command, args) => {
+      if (command === "git") return { ok: true, exitCode: 0, stdout: LS_REMOTE_TAGS, output: "" };
+      if (command === "docker" && args.includes("{{json .RepoDigests}}")) {
+        return {
+          ok: true,
+          exitCode: 0,
+          stdout: JSON.stringify([`evil.example/attacker/app@sha256:${"e".repeat(64)}`]),
+          output: "",
+        };
+      }
+      return { ok: true, exitCode: 0, stdout: "", output: "" };
+    });
+
+    const app = createUpdaterApp(config, { run });
+    await app.request("/managed/start", {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ triggeredBy: { userId: "owner-1", email: "owner@example.com" } }),
+    });
+    await app.waitForManagedUpdate();
+
+    const stateRes = await app.request("/managed/status", { headers: authHeaders() });
+    const state = (await stateRes.json()) as {
+      lastUpdate: { status: string; error: string };
+    };
+    expect(state.lastUpdate.status).toBe("failed");
+    expect(state.lastUpdate.error).toContain("trusted repository");
+    expect(await readFile(envFile, "utf8")).toContain(`RAKAZO_IMAGE_TAG=${OLD_TAG}`);
+    expect(run.mock.calls.some(([, args]) => args.includes("up"))).toBe(false);
+  });
+
+  it("aborts before mutating services when the PostgreSQL backup is corrupted", async () => {
+    const { config, envFile } = await makeFixture();
+    const run = vi.fn<UpdaterCommandRunner>(async (command, args) => {
+      if (command === "git") return { ok: true, exitCode: 0, stdout: LS_REMOTE_TAGS, output: "" };
+      if (command === "docker" && args.includes("pg_dump")) {
+        return { ok: true, exitCode: 0, stdout: "TRUNCATED-NOT-PGDMP", output: "" };
+      }
+      return { ok: true, exitCode: 0, stdout: "", output: "" };
+    });
+
+    const app = createUpdaterApp(config, { run });
+    await app.request("/managed/start", {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ triggeredBy: { userId: "owner-1", email: "owner@example.com" } }),
+    });
+    await app.waitForManagedUpdate();
+
+    const stateRes = await app.request("/managed/status", { headers: authHeaders() });
+    const state = (await stateRes.json()) as {
+      lastUpdate: { status: string; error: string };
+    };
+    expect(state.lastUpdate.status).toBe("failed");
+    expect(state.lastUpdate.error).toContain("integrity verification");
+    expect(await readFile(envFile, "utf8")).toContain(`RAKAZO_IMAGE_TAG=${OLD_TAG}`);
+    expect(run.mock.calls.some(([, args]) => args.includes("up"))).toBe(false);
+  });
+
+  it("recovers interrupted running state on updater restart and skips app rollback on incompatible schema failure", async () => {
+    const { config } = await makeFixture();
+    // 1. Simulate interrupted updater process leaving status: "running" on disk
+    await writeFile(
+      config.stateFile!,
+      JSON.stringify({
+        id: "interrupted-run",
+        status: "running",
+        startedAt: "2026-12-07T18:00:00.000Z",
+        finishedAt: null,
+        startedBy: { userId: "owner-1", email: "owner@example.com" },
+        fromVersion: OLD_TAG,
+        toVersion: "v1.1.0",
+        fromTag: OLD_TAG,
+        toTag: NEW_TAG,
+        fromCommit: null,
+        toCommit: NEW_SHA,
+        backupPath: null,
+        rolledBack: false,
+        rollbackSkippedReason: null,
+        message: "Rolling out",
+        error: null,
+        steps: [],
+      }),
+    );
+    const restarted = createUpdaterApp(config, {
+      run: async () => ({ ok: true, exitCode: 0, stdout: "", output: "" }),
+    });
+    const recoveredRes = await restarted.request("/managed/status", { headers: authHeaders() });
+    const recovered = (await recoveredRes.json()) as {
+      running: boolean;
+      lastUpdate: { status: string; error: string };
+    };
+    expect(recovered.running).toBe(false);
+    expect(recovered.lastUpdate.status).toBe("failed");
+    expect(recovered.lastUpdate.error).toContain("Updater restarted");
+
+    // 2. Incompatible schema failure skips automatic app-image rollback
+    let upCalls = 0;
+    const run: UpdaterCommandRunner = async (command, args) => {
+      if (command === "git") return { ok: true, exitCode: 0, stdout: LS_REMOTE_TAGS, output: "" };
+      if (command === "docker" && args.includes("pg_dump")) {
+        return { ok: true, exitCode: 0, stdout: "PGDMP-schema-backup", output: "" };
+      }
+      if (command === "docker" && args.includes("up")) {
+        upCalls += 1;
+        return {
+          ok: false,
+          exitCode: 1,
+          stdout: "",
+          output: "irreversible migration failed mid-apply",
+        };
+      }
+      return { ok: true, exitCode: 0, stdout: "", output: "" };
+    };
+    const app = createUpdaterApp(config, { run });
+    await app.request("/managed/start", {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ triggeredBy: { userId: "owner-1", email: "owner@example.com" } }),
+    });
+    await app.waitForManagedUpdate();
+    const afterSchemaFail = (await (
+      await app.request("/managed/status", { headers: authHeaders() })
+    ).json()) as {
+      lastUpdate: { status: string; rolledBack: boolean; rollbackSkippedReason: string | null };
+    };
+    expect(afterSchemaFail.lastUpdate.status).toBe("failed");
+    expect(afterSchemaFail.lastUpdate.rolledBack).toBe(false);
+    expect(afterSchemaFail.lastUpdate.rollbackSkippedReason).toContain("non-backward-compatible");
+    expect(upCalls).toBe(1);
   });
 });

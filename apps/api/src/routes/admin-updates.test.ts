@@ -217,4 +217,43 @@ describe("adminUpdates API service", () => {
     expect(result.updateAvailable).toBe(false);
     expect(JSON.stringify(result)).not.toContain("ghp_private_server_only_token");
   });
+
+  it("handles invalid, expired, or revoked GitHub tokens cleanly without leaking credentials", async () => {
+    for (const statusCode of [401, 403, 404]) {
+      const { deps } = makeDeps();
+      deps.env = {
+        ...deps.env!,
+        updateRepo: "https://github.com/ToeunVao/seda-bot",
+        updateGithubToken: "ghp_revoked_token_secret",
+      };
+      const mockFetch = vi.fn(async (input: string | URL) => {
+        const url = String(input);
+        if (url.endsWith("/managed/status")) {
+          return new Response(
+            JSON.stringify({
+              running: false,
+              currentTag: `sha-${OLD_SHA}`,
+              previousTag: null,
+              image: "ghcr.io/toeunvao/seda-bot/app",
+              updateRepo: "https://github.com/ToeunVao/seda-bot",
+              updateChannel: "stable",
+              lastUpdate: null,
+            }),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        return new Response(JSON.stringify({ message: "Bad credentials" }), { status: statusCode });
+      });
+
+      const service = createAdminUpdatesService(deps, {
+        fetch: mockFetch as never,
+        installedVersion: "1.0.0",
+      });
+      const result = await service.status(OWNER_ID);
+      expect(result.configured).toBe(true);
+      expect(result.latestRelease).toBeNull();
+      expect(result.updateAvailable).toBe(false);
+      expect(JSON.stringify(result)).not.toContain("ghp_revoked_token_secret");
+    }
+  });
 });
