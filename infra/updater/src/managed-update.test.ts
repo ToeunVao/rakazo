@@ -98,7 +98,7 @@ describe("managed one-click server updates", () => {
       if (c.command === "git") return "ls-remote";
       if (c.args.includes("pull")) return "pull";
       if (c.args[0] === "image" && c.args.includes("{{json .RepoDigests}}")) {
-        return "digest-inspect";
+        return c.args.at(-1)?.includes(OLD_TAG) ? "inspect" : "digest-inspect";
       }
       if (c.args[0] === "image" && c.args[1] === "inspect") return "inspect";
       if (c.args.includes("pg_dump")) return "backup";
@@ -497,5 +497,98 @@ describe("managed one-click server updates", () => {
     expect(afterSchemaFail.lastUpdate.rolledBack).toBe(false);
     expect(afterSchemaFail.lastUpdate.rollbackSkippedReason).toContain("non-backward-compatible");
     expect(upCalls).toBe(1);
+  });
+
+  it("restores exact previous app and updater digests plus compose config snapshot on rollback and enforces lockfile", async () => {
+    const { dir, envFile, config } = await makeFixture();
+    const composeFile = path.join(dir, "docker-compose.prod.yml");
+    const composeRef = `services:\n  api:\n    image: $${"{RAKAZO_IMAGE_TAG}"}\n`;
+    await writeFile(composeFile, composeRef, "utf8");
+    const prevUpdaterPin =
+      "sha-old1234@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    const prevAppDigest = "sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+    const newAppDigest = "sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc";
+    await writeFile(
+      envFile,
+      [
+        `RAKAZO_IMAGE_TAG=${OLD_TAG}`,
+        `RAKAZO_UPDATER_IMAGE_TAG=${prevUpdaterPin}`,
+        "POSTGRES_USER=rakazo",
+        "POSTGRES_DB=rakazo",
+        "",
+      ].join("\n"),
+      "utf8",
+    );
+    config.composeFiles = [composeFile];
+    config.stateFile = path.join(dir, ".state.json");
+
+    // 1. Existing lockfile rejects concurrent update attempts.
+    await writeFile(`${config.stateFile}.lock`, JSON.stringify({ updateId: "other" }), "utf8");
+    const lockedApp = createUpdaterApp(config, {
+      run: async () => ({ ok: true, exitCode: 0, stdout: "", output: "" }),
+    });
+    // First call triggers loadInitialState which clears stale lock; re-create lock while running
+    await lockedApp.request("/managed/status", { headers: authHeaders() });
+    await writeFile(
+      `${config.stateFile}.lock`,
+      JSON.stringify({ updateId: "external-holder" }),
+      "utf8",
+    );
+    const conflictRes = await lockedApp.request("/managed/start", {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ triggeredBy: { userId: "owner-1", email: "owner@example.com" } }),
+    });
+    expect(conflictRes.status).toBe(409);
+
+    // 2. Fresh startup clears stale lock and runs rollback restoring exact previous digests + compose file.
+    const recoverEnvs: Array<Record<string, string> | undefined> = [];
+    let upCount = 0;
+    const run: UpdaterCommandRunner = async (command, args, opts) => {
+      if (command === "git" && args[0] === "ls-remote") {
+        return { ok: true, exitCode: 0, stdout: `${NEW_SHA}\trefs/tags/v0.2.0\n`, output: "" };
+      }
+      if (command === "docker" && args[0] === "image" && args.includes("{{json .RepoDigests}}")) {
+        const target = args.at(-1) ?? "";
+        const digest = target.includes(OLD_TAG) ? prevAppDigest : newAppDigest;
+        return {
+          ok: true,
+          exitCode: 0,
+          stdout: JSON.stringify([`${config.image}@${digest}`]),
+          output: "",
+        };
+      }
+      if (command === "docker" && args.includes("pg_dump")) {
+        return { ok: true, exitCode: 0, stdout: "PGDMP-valid-backup", output: "" };
+      }
+      if (command === "docker" && args.includes("up")) {
+        upCount += 1;
+        if (upCount === 1) {
+          // Simulate compose file mutation during failed rollout
+          await writeFile(composeFile, "services:\n  api:\n    image: mutated\n", "utf8");
+          return { ok: false, exitCode: 1, stdout: "", output: "health check failed" };
+        }
+        recoverEnvs.push(opts?.env);
+        return { ok: true, exitCode: 0, stdout: "", output: "" };
+      }
+      return { ok: true, exitCode: 0, stdout: "", output: "" };
+    };
+
+    const app = createUpdaterApp(config, { run });
+    const startRes = await app.request("/managed/start", {
+      method: "POST",
+      headers: authHeaders(true),
+      body: JSON.stringify({ triggeredBy: { userId: "owner-1", email: "owner@example.com" } }),
+    });
+    expect(startRes.status).toBe(202);
+    await app.waitForManagedUpdate();
+
+    const restoredCompose = await readFile(composeFile, "utf8");
+    expect(restoredCompose).toBe(composeRef);
+    const restoredEnv = await readFile(envFile, "utf8");
+    expect(restoredEnv).toContain(`RAKAZO_IMAGE_TAG=${OLD_TAG}@${prevAppDigest}`);
+    expect(restoredEnv).toContain(`RAKAZO_UPDATER_IMAGE_TAG=${prevUpdaterPin}`);
+    expect(recoverEnvs[0]?.RAKAZO_IMAGE_TAG).toBe(`${OLD_TAG}@${prevAppDigest}`);
+    expect(recoverEnvs[0]?.RAKAZO_UPDATER_IMAGE_TAG).toBe(prevUpdaterPin);
   });
 });

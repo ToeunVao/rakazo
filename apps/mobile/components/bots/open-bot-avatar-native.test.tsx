@@ -96,4 +96,56 @@ describe("OpenBotAvatarNative", () => {
 
     await act(async () => root.unmount());
   });
+
+  it("applies SVG transform matrices (not unsupported matrix props) for all five expressions including Thinking and Blocked", async () => {
+    const ghost = findOpenBotAvatarPreset("ghost")!;
+    const states = ["idle", "thinking", "working", "waiting", "blocked"] as const;
+    const root = createRoot(container);
+
+    for (const state of states) {
+      await act(async () => {
+        root.render(
+          createElement(OpenBotAvatarNative, {
+            config: {
+              definition: ghost,
+              color: "#2A92FE",
+              eyeColor: "#151515",
+              depth: 8,
+              material: "flat",
+            },
+            size: 120,
+            state,
+            animated: false,
+          }),
+        );
+      });
+
+      const groups = [...container.querySelectorAll("g")];
+      expect(groups.length).toBeGreaterThan(1);
+      for (const group of groups) {
+        expect(group.getAttribute("matrix")).toBeNull();
+        const transform = group.getAttribute("transform");
+        expect(transform).toMatch(/^matrix\(/);
+      }
+
+      if (state === "thinking" || state === "blocked") {
+        // Thinking dots and Blocked exclamation marks are authored around (0, 0) and positioned
+        // into the center of the 100x100 viewBox via their affine transform translation (e, f).
+        const shapeGroups = groups.slice(1);
+        expect(shapeGroups.length).toBe(state === "thinking" ? 3 : 2);
+        for (const group of shapeGroups) {
+          const match = group.getAttribute("transform")?.match(/^matrix\(([^)]+)\)$/);
+          const nums = match?.[1]?.split(/\s+/).map(Number) ?? [];
+          expect(nums).toHaveLength(6);
+          const [tx, ty] = [nums[4]!, nums[5]!];
+          expect(tx).toBeGreaterThan(20);
+          expect(tx).toBeLessThan(80);
+          expect(ty).toBeGreaterThan(20);
+          expect(ty).toBeLessThan(80);
+        }
+      }
+    }
+
+    await act(async () => root.unmount());
+  });
 });
