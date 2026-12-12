@@ -22,6 +22,9 @@ import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approv
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
 import {
   Button,
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
   cn,
   DropdownMenu,
   DropdownMenuContent,
@@ -30,7 +33,7 @@ import {
   Input,
   Textarea,
 } from "@rakazo/ui-web";
-import { ArrowUp, MoreHorizontal } from "lucide-react";
+import { ArrowUp, Check, ChevronRight, MoreHorizontal, X } from "lucide-react";
 import { useState } from "react";
 import type { RpcClient } from "../../lib/query/rpc";
 import { rpc as selectedSpaceRpc } from "../../lib/query/rpc";
@@ -95,6 +98,13 @@ function AskReceiptView({ receipt }: { receipt: AskReceipt }) {
       </p>
     </div>
   );
+}
+
+function settledApprovalTitle(text: string): string {
+  return text
+    .trim()
+    .replace(/^Allow\s+/i, "")
+    .replace(/\?$/, "");
 }
 
 function formatAnsweredState(
@@ -315,6 +325,85 @@ function PromptAskCard({
       </BuiCard>
     );
 
+  const settledApproval = Boolean(
+    approvalActions && answered && !routineUpdate && !block.receipt && !block.instructionUpdate,
+  );
+  if (settledApproval) {
+    const accepted =
+      !block.expired &&
+      displayedAnswer !== "deny" &&
+      approvalActions?.find((action) => action.id === displayedAnswer)?.outcome !== "cancelled";
+    const statusLabel = block.expired
+      ? t`Expired`
+      : formatAnsweredState(
+          displayedAnswer,
+          true,
+          approvalActions?.find((action) => action.id === displayedAnswer)?.outcome,
+          askActions,
+        );
+    const title = settledApprovalTitle(block.text);
+    const icon = accepted ? (
+      <Check aria-hidden className="size-3.5 shrink-0" />
+    ) : (
+      <X aria-hidden className="size-3.5 shrink-0" />
+    );
+    if (!block.detail) {
+      return (
+        <div
+          data-testid="settled-approval"
+          className="flex min-h-7 max-w-full items-center gap-2 py-0.5 text-body-sm text-muted-foreground"
+        >
+          {icon}
+          <span className="min-w-0 truncate font-medium text-muted-foreground">{title}</span>
+          <span className="shrink-0 text-muted-foreground">{statusLabel}</span>
+        </div>
+      );
+    }
+    return (
+      <Collapsible data-testid="settled-approval" className="max-w-lg">
+        <CollapsibleTrigger className="group flex min-h-7 max-w-full cursor-pointer items-center gap-2 rounded-md py-0.5 pe-1.5 text-start text-body-sm text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+          <ChevronRight
+            aria-hidden
+            size={14}
+            strokeWidth={1.8}
+            className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+          />
+          {icon}
+          <span className="min-w-0 truncate font-medium">{title}</span>
+          <span className="shrink-0 text-muted-foreground">{statusLabel}</span>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <pre
+            data-testid="ask-detail"
+            className={
+              block.detailFormat === "text"
+                ? "ms-5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-sans text-body-sm leading-[1.5] text-muted-foreground"
+                : "ms-5 mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-all border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground"
+            }
+          >
+            {block.detail}
+          </pre>
+        </CollapsibleContent>
+      </Collapsible>
+    );
+  }
+
+  const detailLines =
+    block.detail && !block.detailFormat && !block.instructionUpdate
+      ? block.detail.split("\n")
+      : undefined;
+  const collapsibleDetail =
+    detailLines && detailLines.length > 1
+      ? { lead: detailLines[0]!, rest: detailLines.slice(1).join("\n") }
+      : undefined;
+  const compactDetail =
+    Boolean(block.detail) &&
+    !collapsibleDetail &&
+    block.detailFormat !== "text" &&
+    !block.instructionUpdate &&
+    !block.detail!.includes("\n") &&
+    block.detail!.length <= 240;
+
   return (
     <ChatCard
       data-testid={
@@ -326,7 +415,7 @@ function PromptAskCard({
               ? "question-card"
               : undefined
       }
-      size={routineUpdate ? "md" : "xl"}
+      size={routineUpdate ? "md" : approvalActions && !block.instructionUpdate ? "lg" : "xl"}
       className={cn(
         "@container",
         answeredQuestion && !optionQuestion && "opacity-50 [&_button:disabled]:opacity-100",
@@ -385,13 +474,37 @@ function PromptAskCard({
         <RoutineApprovalDetail review={routineUpdate} />
       ) : block.receipt ? (
         <AskReceiptView receipt={block.receipt} />
+      ) : collapsibleDetail ? (
+        <div data-testid="ask-detail" className="mt-1.5 space-y-1.5">
+          <div className="break-all font-mono text-body-sm leading-[1.5] text-muted-foreground">
+            {collapsibleDetail.lead}
+          </div>
+          <Collapsible>
+            <CollapsibleTrigger className="group flex min-h-6 w-fit cursor-pointer items-center gap-1 rounded-md py-0.5 pe-1.5 text-label font-medium text-muted-foreground outline-none transition-colors duration-150 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background">
+              <ChevronRight
+                aria-hidden
+                size={13}
+                strokeWidth={1.8}
+                className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
+              />
+              <Trans>Details</Trans>
+            </CollapsibleTrigger>
+            <CollapsibleContent>
+              <pre className="mt-1 max-h-60 overflow-auto whitespace-pre-wrap break-words border-s border-border py-1 ps-3 font-mono text-body-sm leading-[1.5] text-muted-foreground">
+                {collapsibleDetail.rest}
+              </pre>
+            </CollapsibleContent>
+          </Collapsible>
+        </div>
       ) : block.detail ? (
         <pre
           data-testid="ask-detail"
           className={
             block.detailFormat === "text"
               ? "mt-3 max-h-72 overflow-auto whitespace-pre-wrap break-words font-sans text-body-lg leading-[1.5] text-foreground"
-              : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg bg-background px-3 py-2 font-mono text-body-sm leading-[1.6] text-foreground"
+              : compactDetail
+                ? "mt-1.5 max-h-32 overflow-auto whitespace-pre-wrap break-all font-mono text-body-sm leading-[1.5] text-muted-foreground"
+                : "mt-2.5 max-h-72 overflow-auto whitespace-pre-wrap break-words rounded-lg border border-border/60 bg-background/50 px-3 py-2 font-mono text-body-sm leading-[1.55] text-foreground/90"
           }
         >
           {block.detail}

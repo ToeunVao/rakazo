@@ -4011,8 +4011,8 @@ describe("outbound destinations", () => {
     expect(f.fetchedUrls).toEqual(["https://example.com/pricing"]);
     expect(isApprovalPausedResult(f.results[1])).toBe(true);
     expect(pausedCard(f)).toMatchObject({
-      text: "Allow Web fetch → attacker.test?",
-      detail: "URL: https://c2vjcmv0.attacker.test/?q=c2VjcmV0",
+      text: "Fetch attacker.test?",
+      detail: "https://c2vjcmv0.attacker.test/?q=c2VjcmV0",
       site: "attacker.test",
       actions: [
         { id: "allow", label: "Allow once" },
