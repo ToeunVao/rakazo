@@ -1,6 +1,11 @@
 import { ph, t } from "@lingui/core/macro";
 import type { MessageBlock } from "@rakazo/contracts";
-import { isApprovalAskBlock, selectedAskActionLabel, settledApprovalTitle } from "@rakazo/core";
+import {
+  isApprovalAccepted,
+  isSettledApprovalBlock,
+  selectedAskActionLabel,
+  settledApprovalTitle,
+} from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -8,7 +13,6 @@ import { allowsSpace } from "../../lib/cards/ask-action-label";
 import type { withUserBubble } from "../../lib/messages/user-bubble";
 import { NativeSymbol } from "../native/native-symbol";
 import type { MessageActionProps } from "../thread/message-bubble";
-import { isUndoableChange } from "./change-undo";
 
 type AskMessageBlock = Extract<MessageBlock, { kind: "ask" }>;
 type AskAction = NonNullable<AskMessageBlock["actions"]>[number];
@@ -32,15 +36,7 @@ export function formatApprovalAnswer(
 }
 
 export function isSettledApproval(block: AskMessageBlock): boolean {
-  return (
-    block.status === "answered" &&
-    isApprovalAskBlock(block) &&
-    !block.outgoingDraft &&
-    !isUndoableChange(block) &&
-    !block.routineUpdate &&
-    !block.receipt &&
-    !block.instructionUpdate
-  );
+  return isSettledApprovalBlock(block);
 }
 
 export function SettledApprovalRow({
@@ -57,12 +53,17 @@ export function SettledApprovalRow({
   const [expanded, setExpanded] = useState(false);
   const title = settledApprovalTitle(askBlock.text);
   const label = askBlock.expired ? t`Expired` : statusLabel;
-  const accepted =
-    !askBlock.expired &&
-    askBlock.answer !== "deny" &&
-    askBlock.actions?.find((action) => action.id === askBlock.answer)?.outcome !== "cancelled";
+  const accepted = isApprovalAccepted(askBlock, askBlock.answer);
   const row = (
-    <View style={{ flexDirection: "row", alignItems: "center", gap: 8, paddingVertical: 4 }}>
+    <View
+      style={{
+        flexDirection: "row",
+        flexWrap: askBlock.detail ? "nowrap" : "wrap",
+        alignItems: "center",
+        gap: 8,
+        paddingVertical: 4,
+      }}
+    >
       <View style={{ flexDirection: "row", alignItems: "center", gap: 5, flexShrink: 1 }}>
         {askBlock.detail ? (
           <NativeSymbol
@@ -80,7 +81,7 @@ export function SettledApprovalRow({
         />
         <Text
           {...(askBlock.detail ? {} : actionProps)}
-          numberOfLines={expanded ? undefined : 1}
+          numberOfLines={askBlock.detail && !expanded ? 1 : undefined}
           style={{ flexShrink: 1, color: tokens.mutedForeground, ...typeScale.secondary }}
         >
           {title}

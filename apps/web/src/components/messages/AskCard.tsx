@@ -11,9 +11,11 @@ import {
   approvalMenuAnswers,
   askOptionLetter,
   inlineCustomAskAnswer,
+  isApprovalAccepted,
   isApprovalAskBlock,
   isQuestionAskBlock,
   isSecretAskBlock,
+  isSettledApprovalBlock,
   receiptItems,
   resolveAskChoice,
   selectedAskActionLabel,
@@ -319,14 +321,8 @@ function PromptAskCard({
       </BuiCard>
     );
 
-  const settledApproval = Boolean(
-    approvalActions && answered && !routineUpdate && !block.receipt && !block.instructionUpdate,
-  );
-  if (settledApproval) {
-    const accepted =
-      !block.expired &&
-      displayedAnswer !== "deny" &&
-      approvalActions?.find((action) => action.id === displayedAnswer)?.outcome !== "cancelled";
+  if (isSettledApprovalBlock(block, answered)) {
+    const accepted = isApprovalAccepted(block, displayedAnswer);
     const statusLabel = block.expired
       ? t`Expired`
       : formatAnsweredState(
@@ -345,10 +341,10 @@ function PromptAskCard({
       return (
         <div
           data-testid="settled-approval"
-          className="flex min-h-7 max-w-full items-center gap-2 py-0.5 text-body-sm text-muted-foreground"
+          className="flex min-h-7 max-w-lg flex-wrap items-center gap-x-2 gap-y-0.5 py-0.5 text-body-sm text-muted-foreground"
         >
           {icon}
-          <span className="min-w-0 truncate font-medium text-muted-foreground">{title}</span>
+          <span className="min-w-0 break-words font-medium text-muted-foreground">{title}</span>
           <span className="shrink-0 text-muted-foreground">{statusLabel}</span>
         </div>
       );
