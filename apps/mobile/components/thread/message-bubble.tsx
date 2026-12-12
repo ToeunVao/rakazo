@@ -13,7 +13,7 @@ import {
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import type { ComponentProps } from "react";
 import { memo, useContext, useMemo, useState } from "react";
-import type { TextProps } from "react-native";
+import type { PressableProps, TextProps } from "react-native";
 import { Alert, Pressable, Text, View } from "react-native";
 import type { MobileBot, MobileMessage, MobileSnapshot } from "../../lib/api/mobile-types";
 import { blockText } from "../../lib/api/mobile-types";
@@ -262,7 +262,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   peerExchange,
   onOpenPeerChat,
   actionProps,
-  doubleTapSurface = false,
+  attachmentSwipe,
+  surfaceGestures = false,
   userBubble,
 }: {
   onHelperToggle?: MessageRowActions["helperToggle"];
@@ -296,7 +297,8 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
   peerExchange?: PeerExchange;
   onOpenPeerChat: (peer: { peerBotId: string; peerBotName: string }) => void;
   actionProps: MessageActionProps;
-  doubleTapSurface?: boolean;
+  attachmentSwipe?: Pick<PressableProps, "onPressIn" | "onMoveShouldSetResponderCapture">;
+  surfaceGestures?: boolean;
   userBubble?: UserBubble;
 }) {
   const colorScheme = useResolvedAppearance();
@@ -410,9 +412,12 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       block.kind === "channel_message",
   );
   if (channelMessage) {
+    const Surface = surfaceGestures ? View : Pressable;
     return (
-      <Pressable
+      <Surface
         {...actionProps}
+        accessible
+        onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
         style={{ width: "100%", paddingVertical: 4, alignItems: "center" }}
       >
         <Text style={{ color: tokens.mutedForeground, fontSize: 12, textAlign: "center" }}>
@@ -421,7 +426,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
         <Text style={{ color: tokens.mutedForeground, fontSize: 13.5, textAlign: "center" }}>
           {channelMessage.fromLabel}: {channelMessage.text}
         </Text>
-      </Pressable>
+      </Surface>
     );
   }
   const routineEvents = message.blocks.filter(
@@ -613,23 +618,17 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
     );
   }
   const attachments = attachmentGroups(message.blocks);
-  const caption = message.blocks
-    .flatMap((block) => {
-      if (block.kind === "channel_message" && block.text) {
-        return [
-          `${block.fromLabel} (${messagingProviderLabel(block.provider, block.transport)}): ${block.text}`,
-        ];
-      }
-      return block.kind === "text" && block.text ? [block.text] : [];
-    })
-    .join("\n");
   if (attachments.length > 0) {
+    const caption = message.blocks
+      .flatMap((block) => (block.kind === "text" && block.text ? [block.text] : []))
+      .join("\n");
     const speaker =
       message.role === "bot"
         ? (botDisplayName(members, bots, message.botId) ?? botName)
         : authorName;
     const speakerColor =
       message.role === "bot" ? speakerColorFor(bots, members, message.botId) : undefined;
+    const attachmentActions = { ...actionProps, onPressIn: attachmentSwipe?.onPressIn };
     const hasInlineImages = attachments.some(
       (group) => group.kind === "pictures" || isInlineImageBlock(group.attachment),
     );
@@ -642,7 +641,10 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
       gap: 8,
     } as const;
     return (
-      <View style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}>
+      <View
+        onMoveShouldSetResponderCapture={attachmentSwipe?.onMoveShouldSetResponderCapture}
+        style={hasInlineImages ? { maxWidth: "100%", gap: 8 } : bubbleStyle}
+      >
         {(showSpeaker && speaker) || caption ? (
           <View style={hasInlineImages ? bubbleStyle : undefined}>
             {showSpeaker && speaker ? (
@@ -671,7 +673,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
               threadTarget={artifactTarget}
               images={group.pictures}
               onOpen={onPreviewImage}
-              actionProps={actionProps}
+              actionProps={attachmentActions}
               maxWidth={imageStackMaxWidth}
             />
           ) : (
@@ -689,7 +691,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                     name={group.attachment.name ?? t`Image`}
                     mimeType={group.attachment.mimeType ?? "image/png"}
                     labelColor={outgoing ? tokens.chatUserForeground : tokens.foreground}
-                    pressableProps={actionProps}
+                    pressableProps={attachmentActions}
                     onOpen={() =>
                       onPreviewImage({
                         artifactId: group.attachment.artifactId!,
@@ -700,7 +702,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   />
                 ) : (
                   <Pressable
-                    {...actionProps}
+                    {...attachmentActions}
                     onPress={() =>
                       group.attachment.artifactId
                         ? void openMobileArtifact(
@@ -727,7 +729,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
               ) : group.attachment.artifactId &&
                 isAttachmentAudioMimeType(group.attachment.mimeType ?? "") ? (
                 <AudioAttachment
-                  pressableProps={actionProps}
+                  pressableProps={attachmentActions}
                   target={artifactTarget}
                   artifactId={group.attachment.artifactId}
                   name={group.attachment.name ?? t`File`}
@@ -740,7 +742,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
                   target={artifactTarget}
                   color={outgoing ? tokens.chatUserForeground : tokens.foreground}
                   secondaryColor={outgoing ? tokens.chatUserForeground : tokens.mutedForeground}
-                  pressableProps={actionProps}
+                  pressableProps={attachmentActions}
                   onPreviewFile={onPreviewFile}
                 />
               )}
@@ -798,7 +800,7 @@ const MessageBubbleContent = memo(function MessageBubbleContent({
           speaker={showSpeaker && index === firstContent ? speaker : undefined}
           speakerColor={showSpeaker && index === firstContent ? speakerColor : undefined}
           actionProps={actionProps}
-          doubleTapSurface={doubleTapSurface}
+          surfaceGestures={surfaceGestures}
           userBubble={userBubble}
         />
       ))}
@@ -858,7 +860,7 @@ function MessageTextCard({
   speaker,
   speakerColor,
   actionProps,
-  doubleTapSurface = false,
+  surfaceGestures = false,
   userBubble,
 }: {
   message: MobileMessage;
@@ -866,7 +868,7 @@ function MessageTextCard({
   speaker?: string;
   speakerColor?: string;
   actionProps: MessageActionProps;
-  doubleTapSurface?: boolean;
+  surfaceGestures?: boolean;
   userBubble?: UserBubble;
 }) {
   const colorScheme = useResolvedAppearance();
@@ -891,7 +893,7 @@ function MessageTextCard({
       ]
     : actionProps.accessibilityActions;
   // The menu wrapper owns surface gestures; links and code controls remain responders.
-  const Surface = doubleTapSurface ? View : Pressable;
+  const Surface = surfaceGestures ? View : Pressable;
   return (
     <Surface
       {...actionProps}
@@ -903,7 +905,7 @@ function MessageTextCard({
         if (bot) userMentions?.onOpenBot(bot.id, bot.name);
         else actionProps.onAccessibilityAction?.(event);
       }}
-      onLongPress={doubleTapSurface ? undefined : actionProps.onLongPress}
+      onLongPress={surfaceGestures ? undefined : actionProps.onLongPress}
       style={{
         flexShrink: 1,
         minWidth: 0,
