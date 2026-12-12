@@ -918,6 +918,17 @@ export function applyJudgeDecision(input: {
  */
 export const CARD_TITLE_ESCAPED_CHARACTERS = "[\\\\`*_[\\]<>~|]";
 
+const CARD_TITLE_ESCAPE_RE = new RegExp(`\\\\(${CARD_TITLE_ESCAPED_CHARACTERS})`, "g");
+
+/** Plain-text title for a settled approval row: decodes Markdown escapes and drops prompt framing. */
+export function settledApprovalTitle(text: string): string {
+  return text
+    .replace(CARD_TITLE_ESCAPE_RE, "$1")
+    .trim()
+    .replace(/^Allow\s+/i, "")
+    .replace(/\?$/, "");
+}
+
 /**
  * The answers an approval card offers in the menu beside its title rather than as buttons: a
  * routine's Always allow, and every site on a fetch.

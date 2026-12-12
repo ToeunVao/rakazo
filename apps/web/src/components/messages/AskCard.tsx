@@ -17,6 +17,7 @@ import {
   receiptItems,
   resolveAskChoice,
   selectedAskActionLabel,
+  settledApprovalTitle,
 } from "@rakazo/core";
 import { allowEverySiteLabel, alwaysAllowActionLabel } from "@rakazo/i18n/approval-action";
 import { routineApprovalActionLabel } from "@rakazo/i18n/routine-approval";
@@ -98,13 +99,6 @@ function AskReceiptView({ receipt }: { receipt: AskReceipt }) {
       </p>
     </div>
   );
-}
-
-function settledApprovalTitle(text: string): string {
-  return text
-    .trim()
-    .replace(/^Allow\s+/i, "")
-    .replace(/\?$/, "");
 }
 
 function formatAnsweredState(
@@ -369,7 +363,9 @@ function PromptAskCard({
             className="shrink-0 transition-transform duration-150 group-data-panel-open:rotate-90 motion-reduce:transition-none"
           />
           {icon}
-          <span className="min-w-0 truncate font-medium">{title}</span>
+          <span className="min-w-0 truncate font-medium group-data-panel-open:overflow-visible group-data-panel-open:whitespace-normal">
+            {title}
+          </span>
           <span className="shrink-0 text-muted-foreground">{statusLabel}</span>
         </CollapsibleTrigger>
         <CollapsibleContent>
@@ -389,11 +385,11 @@ function PromptAskCard({
   }
 
   const detailLines =
-    block.detail && !block.detailFormat && !block.instructionUpdate
+    block.detail && block.site && !block.detailFormat && !block.instructionUpdate
       ? block.detail.split("\n")
       : undefined;
   const collapsibleDetail =
-    detailLines && detailLines.length > 1
+    detailLines && detailLines.length > 1 && /^(?:[A-Z]+\s+)?https?:\/\//.test(detailLines[0]!)
       ? { lead: detailLines[0]!, rest: detailLines.slice(1).join("\n") }
       : undefined;
   const compactDetail =

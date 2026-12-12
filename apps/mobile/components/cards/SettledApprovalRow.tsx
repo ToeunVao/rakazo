@@ -1,6 +1,6 @@
 import { ph, t } from "@lingui/core/macro";
 import type { MessageBlock } from "@rakazo/contracts";
-import { isApprovalAskBlock, selectedAskActionLabel } from "@rakazo/core";
+import { isApprovalAskBlock, selectedAskActionLabel, settledApprovalTitle } from "@rakazo/core";
 import { fontWeight, typeScale } from "@rakazo/ui-tokens";
 import { useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -43,13 +43,6 @@ export function isSettledApproval(block: AskMessageBlock): boolean {
   );
 }
 
-function settledApprovalTitle(text: string): string {
-  return text
-    .trim()
-    .replace(/^Allow\s+/i, "")
-    .replace(/\?$/, "");
-}
-
 export function SettledApprovalRow({
   askBlock,
   statusLabel,
@@ -86,7 +79,8 @@ export function SettledApprovalRow({
           color={tokens.mutedForeground}
         />
         <Text
-          numberOfLines={1}
+          {...(askBlock.detail ? {} : actionProps)}
+          numberOfLines={expanded ? undefined : 1}
           style={{ flexShrink: 1, color: tokens.mutedForeground, ...typeScale.secondary }}
         >
           {title}

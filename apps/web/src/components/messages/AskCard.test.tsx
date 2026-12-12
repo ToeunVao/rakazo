@@ -1205,3 +1205,51 @@ it("discloses extra lines of a multi-line tool detail behind Details", async () 
   expect(container.textContent).toContain('Headers: {"accept":"application/vnd.github+json"}');
   expect(container.textContent).toContain('Body: {"title":"Lighter approval card"}');
 });
+
+it("keeps non-site and review-reason multiline details visible without collapsing", async () => {
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-3",
+    text: "Fetch example.test?",
+    detail: "This page asked to send data to another site\nhttps://example.test/collect",
+    site: "example.test",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(button("Details")).toBeUndefined();
+  expect(container.textContent).toContain("https://example.test/collect");
+
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-4",
+    text: "Allow Gmail send email?",
+    detail: "To: ada@example.test\nSubject: Report",
+    status: "pending",
+    actions: [
+      { id: "allow", label: "Allow once" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(button("Details")).toBeUndefined();
+  expect(container.textContent).toContain("Subject: Report");
+});
+
+it("decodes Markdown escapes in settled approval titles", async () => {
+  await render({
+    kind: "ask",
+    approvalEffectId: "effect-5",
+    text: "Use Foo\\_Bar\\*app on your computer?",
+    status: "answered",
+    answer: "allow",
+    actions: [
+      { id: "allow", label: "Allow in this space" },
+      { id: "deny", label: "Deny" },
+    ],
+  });
+  expect(container.querySelector('[data-testid="settled-approval"]')?.textContent).toContain(
+    "Use Foo_Bar*app on your computer",
+  );
+});
